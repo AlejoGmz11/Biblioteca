@@ -3,6 +3,7 @@ package com.mylibrary.service;
 import com.mylibrary.domain.*;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
+import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.exception.ResourceNotFoundException;
 import com.mylibrary.mapper.BookMapper;
 import com.mylibrary.repository.BookRepository;
@@ -190,6 +191,17 @@ class BookServiceTest {
         bookService.update(1L, 5L, request);
 
         verify(bookRepository, never()).updateDiscriminator(anyLong(), any());
+    }
+
+    @Test
+    void shelfReturnsOnlyFinishedBooksOfTheUser() {
+        Book dune = PhysicalBook.builder().id(5L).title("Dune").author("Herbert").user(user).build();
+        ShelfBookResponse mapped = new ShelfBookResponse(5L, "Dune", "Herbert", 412, List.of(),
+                null, null, null, null, 4.5, null);
+        when(bookRepository.findShelfBooks(1L, ReadingStatus.FINISHED)).thenReturn(List.of(dune));
+        when(bookMapper.toShelf(dune)).thenReturn(mapped);
+
+        assertThat(bookService.shelf(1L)).containsExactly(mapped);
     }
 
     @Test

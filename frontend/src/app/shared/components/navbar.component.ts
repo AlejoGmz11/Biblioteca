@@ -146,6 +146,7 @@ export class NavbarComponent {
   protected readonly navItems = [
     { path: '/dashboard', label: 'Panel' },
     { path: '/books', label: 'Mis libros' },
+    { path: '/shelf', label: 'Biblioteca 3D' },
     { path: '/categories', label: 'Categorías' }
   ];
 

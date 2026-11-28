@@ -1,8 +1,10 @@
 package com.mylibrary.mapper;
 
 import com.mylibrary.domain.Book;
+import com.mylibrary.domain.Category;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
+import com.mylibrary.dto.book.ShelfBookResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
@@ -14,6 +16,13 @@ public interface BookMapper {
     @Mapping(target = "sagaId", source = "saga.id")
     @Mapping(target = "sagaName", source = "saga.name")
     BookResponse toResponse(Book book);
+
+    @Mapping(target = "sagaName", source = "saga.name")
+    @Mapping(target = "rating", source = "session.rating")
+    @Mapping(target = "endDate", source = "session.endDate")
+    ShelfBookResponse toShelf(Book book);
+
+    ShelfBookResponse.ShelfCategory toShelfCategory(Category category);
 
     /**
      * Copies the scalar fields of the request onto an entity created by the

@@ -84,6 +84,21 @@ export interface Book {
   session: ReadingSession | null;
 }
 
+/** Libro terminado, con lo justo para dibujarlo en la biblioteca 3D. */
+export interface ShelfBook {
+  id: number;
+  title: string;
+  author: string;
+  pages: number | null;
+  categories: { name: string; color: string | null }[];
+  sagaName: string | null;
+  sagaOrder: number | null;
+  imageUrl: string | null;
+  imagePath: string | null;
+  rating: number | null;
+  endDate: string | null;
+}
+
 export interface BookPayload {
   title: string;
   author: string;
