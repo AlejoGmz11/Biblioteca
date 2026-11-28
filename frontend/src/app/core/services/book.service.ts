@@ -9,7 +9,8 @@ import {
   BookPayload,
   PageResponse,
   ReadingSession,
-  SessionPatch
+  SessionPatch,
+  ShelfBook
 } from '../models';
 
 @Injectable({ providedIn: 'root' })
@@ -32,6 +33,16 @@ export class BookService {
     return this.http
       .get<ApiResponse<PageResponse<Book>>>(this.base, { params })
       .pipe(map((res) => res.data));
+  }
+
+  /** Todos los libros terminados, sin paginar. */
+  shelf(): Observable<ShelfBook[]> {
+    return this.http.get<ApiResponse<ShelfBook[]>>(`${this.base}/shelf`).pipe(map((res) => res.data));
+  }
+
+  /** Portada servida por la API (también las externas), apta para usar como textura. */
+  cover(id: number): Observable<Blob> {
+    return this.http.get(`${this.base}/${id}/cover`, { responseType: 'blob' });
   }
 
   get(id: number): Observable<Book> {

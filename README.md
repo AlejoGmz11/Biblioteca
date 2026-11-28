@@ -81,6 +81,8 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | POST | `/api/auth/reset-password` | `{ token, newPassword }`: token de un solo uso que caduca a los 30 min; en BD solo se guarda su hash SHA-256 |
 | GET | `/api/books` | Listado paginado. Filtros: `status`, `category`, `type`, `author`, `search`, `page`, `size`, `sort` |
 | POST / GET / PUT / DELETE | `/api/books[/{id}]` | CRUD de libros |
+| GET | `/api/books/shelf` | Todos los libros terminados, sin paginar, para la biblioteca 3D (`/shelf` en el frontend; la sala se genera con los scripts de `tools/blender/`) |
+| GET | `/api/books/{id}/cover` | Portada del libro (subida o externa) servida por la API. Las externas se descargan con protección SSRF: solo http/https estándar hacia direcciones públicas, imágenes de hasta 5 MB |
 | GET / PATCH | `/api/books/{id}/session` | Sesión de lectura (estado, fechas, rating 0.5–5 en pasos de media estrella, notas, página actual) |
 | GET / POST / PUT / DELETE | `/api/categories[/{id}]` | CRUD de categorías (las predefinidas no se pueden modificar/eliminar) |
 | GET | `/api/sagas` | Sagas del usuario con nº de libros; en libros, `saga` (nombre) y `sagaOrder` agrupan; filtro `?saga=<id\|none>` (`none` = autoconclusivos) |

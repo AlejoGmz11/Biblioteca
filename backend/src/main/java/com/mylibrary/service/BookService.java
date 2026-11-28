@@ -9,6 +9,7 @@ import com.mylibrary.domain.Saga;
 import com.mylibrary.dto.PageResponse;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
+import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.exception.BadRequestException;
 import com.mylibrary.exception.ResourceNotFoundException;
 import com.mylibrary.mapper.BookMapper;
@@ -82,6 +83,14 @@ public class BookService {
             spec = spec.and(BookSpecifications.matchesSearch(search));
         }
         return PageResponse.from(bookRepository.findAll(spec, pageable), bookMapper::toResponse);
+    }
+
+    /** Todos los libros terminados, sin paginar, para la biblioteca 3D. */
+    @Transactional(readOnly = true)
+    public List<ShelfBookResponse> shelf(Long userId) {
+        return bookRepository.findShelfBooks(userId, ReadingStatus.FINISHED).stream()
+                .map(bookMapper::toShelf)
+                .toList();
     }
 
     @Transactional(readOnly = true)

@@ -1,6 +1,7 @@
 package com.mylibrary.repository;
 
 import com.mylibrary.domain.Book;
+import com.mylibrary.domain.ReadingStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -24,6 +25,17 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
     Optional<Book> findByIdAndUserId(Long id, Long userId);
 
     List<Book> findAllByUserIdOrderByCreatedAtDesc(Long userId);
+
+    /** Libros del usuario con una sesión en el estado dado, en una sola consulta. */
+    @Query("""
+            select distinct b from Book b
+            join fetch b.session s
+            left join fetch b.categories
+            left join fetch b.saga
+            where b.user.id = :userId and s.status = :status
+            order by b.id
+            """)
+    List<Book> findShelfBooks(@Param("userId") Long userId, @Param("status") ReadingStatus status);
 
     long countByUserId(Long userId);
 

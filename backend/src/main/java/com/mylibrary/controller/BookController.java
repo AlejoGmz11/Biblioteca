@@ -6,19 +6,26 @@ import com.mylibrary.dto.ApiResponse;
 import com.mylibrary.dto.PageResponse;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
+import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.dto.session.ReadingSessionResponse;
 import com.mylibrary.dto.session.ReadingSessionUpdateRequest;
 import com.mylibrary.security.UserPrincipal;
 import com.mylibrary.service.LibraryFacade;
+import com.mylibrary.service.storage.CoverImage;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.Duration;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/books")
@@ -42,10 +49,24 @@ public class BookController {
                 library.listBooks(user.getId(), status, category, type, author, search, saga, rating, pageable)));
     }
 
+    @GetMapping("/shelf")
+    public ResponseEntity<ApiResponse<List<ShelfBookResponse>>> shelf(@AuthenticationPrincipal UserPrincipal user) {
+        return ResponseEntity.ok(ApiResponse.ok(library.listShelf(user.getId())));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<BookResponse>> get(@AuthenticationPrincipal UserPrincipal user,
                                                          @PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.ok(library.getBook(user.getId(), id)));
+    }
+
+    @GetMapping("/{id}/cover")
+    public ResponseEntity<byte[]> cover(@AuthenticationPrincipal UserPrincipal user, @PathVariable Long id) {
+        CoverImage cover = library.loadCover(user.getId(), id);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePrivate())
+                .contentType(MediaType.parseMediaType(cover.contentType()))
+                .body(cover.content());
     }
 
     @PostMapping

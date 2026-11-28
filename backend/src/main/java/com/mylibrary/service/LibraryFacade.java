@@ -5,6 +5,7 @@ import com.mylibrary.domain.ReadingStatus;
 import com.mylibrary.dto.PageResponse;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
+import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.dto.category.CategoryRequest;
 import com.mylibrary.dto.category.CategoryResponse;
 import com.mylibrary.dto.saga.SagaResponse;
@@ -15,6 +16,7 @@ import com.mylibrary.dto.user.ChangePasswordRequest;
 import com.mylibrary.dto.user.UpdateProfileRequest;
 import com.mylibrary.dto.user.UserResponse;
 import com.mylibrary.service.ebook.EbookOpenResult;
+import com.mylibrary.service.storage.CoverImage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +41,7 @@ public class LibraryFacade {
     private final StatsService statsService;
     private final ExportService exportService;
     private final ImageService imageService;
+    private final CoverService coverService;
     private final EbookService ebookService;
     private final UserService userService;
 
@@ -48,6 +51,14 @@ public class LibraryFacade {
                                                 BookType type, String author, String search,
                                                 String saga, Integer rating, Pageable pageable) {
         return bookService.list(userId, status, categoryId, type, author, search, saga, rating, pageable);
+    }
+
+    public CoverImage loadCover(Long userId, Long bookId) {
+        return coverService.load(userId, bookId);
+    }
+
+    public List<ShelfBookResponse> listShelf(Long userId) {
+        return bookService.shelf(userId);
     }
 
     public BookResponse getBook(Long userId, Long bookId) {

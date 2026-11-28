@@ -169,6 +169,28 @@ class MyLibraryIntegrationTest {
     }
 
     @Test
+    @Order(5)
+    void shelfListsFinishedBooksWithTheirSpineData() throws Exception {
+        mockMvc.perform(get("/api/books/shelf")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("Dune"))
+                .andExpect(jsonPath("$.data[0].pages").value(412))
+                .andExpect(jsonPath("$.data[0].categories.length()").value(2))
+                .andExpect(jsonPath("$.data[0].sagaName").value("Crónicas de Dune"))
+                .andExpect(jsonPath("$.data[0].rating").value(4.5))
+                .andExpect(jsonPath("$.data[0].endDate").isNotEmpty());
+
+        // Sin portada cargada, la biblioteca 3D recibe 404 y dibuja una.
+        mockMvc.perform(get("/api/books/{id}/cover", bookId)
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/books/{id}/cover", bookId))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @Order(6)
     void predefinedCategoryCannotBeDeleted() throws Exception {
         mockMvc.perform(delete("/api/categories/{id}", 1)

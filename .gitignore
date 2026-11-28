@@ -13,6 +13,10 @@ npm-debug.log*
 # Uploads
 backend/uploads/
 
+# Salidas de Blender (renders y archivos intermedios)
+tools/blender/out/
+__pycache__/
+
 # IDE
 .idea/
 *.iml
