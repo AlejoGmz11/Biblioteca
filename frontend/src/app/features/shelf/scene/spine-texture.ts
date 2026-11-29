@@ -1,9 +1,10 @@
 /** Dibuja en canvas los lomos de los libros propios y las placas de categoría. */
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import { ShelfBook } from '../../../core/models';
+import { GOLD, grainFor, inkFor } from './cover-color';
+import { Rgb } from './room-data';
 
 const SERIF = 'Georgia, "Times New Roman", serif';
-const GOLD = '#f2d592';
 const SPINE_HEIGHT = 768;
 
 /** Cueros para las categorías sin color. */
@@ -63,30 +64,26 @@ function asTexture(canvas: HTMLCanvasElement, anisotropy: number): CanvasTexture
 
 /**
  * Lomo con título (de abajo hacia arriba), apellido del autor y número de saga.
- * `ratio` es ancho / alto del libro.
+ * `leather` es su color de fondo y `ratio`, el ancho / alto del libro.
  */
-export function spineTexture(
-  book: ShelfBook,
-  category: string,
-  color: string | null,
-  ratio: number,
-  anisotropy: number
-): CanvasTexture {
+export function spineTexture(book: ShelfBook, leather: Rgb, ratio: number, anisotropy: number): CanvasTexture {
   const width = Math.round(Math.min(192, Math.max(96, SPINE_HEIGHT * ratio)));
   const [canvas, context] = surface(width, SPINE_HEIGHT);
-  const [r, g, b] = leatherColor(color, category, book.id);
+  const [r, g, b] = leather;
   context.fillStyle = `rgb(${r},${g},${b})`;
   context.fillRect(0, 0, width, SPINE_HEIGHT);
-  wear(context, width, SPINE_HEIGHT, book.id);
+  wear(context, width, SPINE_HEIGHT, book.id, grainFor(leather));
 
-  context.fillStyle = GOLD;
+  const ink = inkFor(leather);
+  context.fillStyle = ink;
   for (const [y, thickness] of [[24, 7], [38, 3], [524, 3], [728, 3], [738, 7]]) {
     context.fillRect(0, y, width, thickness);
   }
 
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.shadowColor = 'rgba(0,0,0,0.65)';
+  // La sombra oscura solo ayuda a las letras doradas.
+  context.shadowColor = ink === GOLD ? 'rgba(0,0,0,0.65)' : 'transparent';
   context.shadowOffsetX = 2;
   context.shadowOffsetY = 2;
 
@@ -158,7 +155,7 @@ function verticalText(
 }
 
 /** Grano y manchas de cuero usado, estables para cada libro. */
-function wear(context: CanvasRenderingContext2D, width: number, height: number, seed: number): void {
+function wear(context: CanvasRenderingContext2D, width: number, height: number, seed: number, strength: number): void {
   let state = seed * 7919 + 17;
   const random = () => {
     state = (state * 1664525 + 1013904223) % 4294967296;
@@ -167,7 +164,7 @@ function wear(context: CanvasRenderingContext2D, width: number, height: number, 
   for (const [count, min, max, alpha] of [[14, 8, 30, 0.06], [500, 1.5, 4, 0.14], [1400, 0.5, 1.5, 0.2]]) {
     for (let i = 0; i < count; i++) {
       const tone = random() < 0.6 ? 0 : 255;
-      context.fillStyle = `rgba(${tone},${tone},${tone},${alpha * random()})`;
+      context.fillStyle = `rgba(${tone},${tone},${tone},${alpha * strength * random()})`;
       context.beginPath();
       context.arc(random() * width, random() * height, min + random() * (max - min), 0, Math.PI * 2);
       context.fill();

@@ -27,10 +27,11 @@ import bpy  # noqa: E402
 import build_room as room  # noqa: E402
 
 # Lado en píxeles de cada textura; "inner" son superficies casi siempre tapadas.
-ATLASES = {"lower": 4096, "inner": 1024, "upper": 2048, "floor": 2048, "ladder": 1024}
+ATLASES = {"lower": 4096, "inner": 1024, "upper": 4096, "floor": 2048, "ladder": 1024,
+           "rail": 1024}
 # El horneado ve cada cara de frente, así que los reflejos quedan como manchas blancas.
-# Solo la escalera los incluye, porque el latón sin reflejos se vería negro.
-GLOSSY_GROUPS = {"ladder"}
+# Solo la escalera y su riel los incluyen, porque el latón sin reflejos se vería negro.
+GLOSSY_GROUPS = {"ladder", "rail"}
 # Pasos de exposición extra para la sala: sin reflejos ni niebla la madera queda apagada.
 ROOM_LIFT = 0.55
 LOOK = ("AgX - Medium High Contrast", "Medium High Contrast")
@@ -244,13 +245,24 @@ def write_books(path, materials, light, exposure):
 
     camera = room.CAMERA_POS
     data = {
-        "version": 1,
+        "version": 2,
         "coords": "theta en radianes desde +Z negativo hacia +X; "
                   "posición = (r·sin θ, altura, -r·cos θ)",
         "exposure": exposure,
         "room": {"radius": room.R, "spineRadius": round(room.R_SPINE, 4),
+                 "upperRadius": round(room.UPPER_R, 4),
+                 "upperSpineRadius": round(room.UPPER_SPINE, 4),
                  "rowHeight": room.ROW_H, "plankThickness": room.PLANK_T,
                  "ceiling": room.CEILING_Z},
+        "balcony": {"radius": round(room.BALCONY_R + 0.02, 4),
+                    "floor": round(room.BALCONY_FLOOR, 4),
+                    "handrail": round(room.HANDRAIL_Z, 4)},
+        "ladder": {"theta": room.LADDER_THETA, "footRadius": round(room.LADDER_FOOT_R, 4),
+                   "railRadius": round(room.RAIL_R, 4), "railHeight": room.RAIL_Z,
+                   "width": room.LADDER_WIDTH},
+        "upper": {"radius": room.UPPER_CAMERA_R, "height": round(room.UPPER_CAMERA_Z, 4),
+                  "turn": round(room.UPPER_CAMERA_TURN, 4),
+                  "pitch": round(room.UPPER_CAMERA_PITCH, 4)},
         "camera": {"radius": round(math.hypot(camera.x, camera.y), 4),
                    "theta": round(math.atan2(camera.x, camera.y), 4),
                    "height": camera.z, "yaw": round(room.CAMERA_YAW, 4),
@@ -325,17 +337,22 @@ def main():
         return
 
     images = {}
+    ladder = objects["ladder"]
     for name, obj in objects.items():
         if args.reuse and name not in args.rebake:
             images[name] = load_raw(name)
             continue
         log(f"horneando {name} a {sizes[name]}px")
+        # La escalera se desliza en la app: no puede dejar una sombra fija en la sala.
+        ladder.hide_render = name != "ladder"
         images[name] = bake_texture(obj, sizes[name])
         save_raw(images[name], name)
         log(f"listo {name}")
 
     log("midiendo la luz de los libros")
+    ladder.hide_render = True
     light = bake_book_light(books, max(64, args.samples * 4))
+    ladder.hide_render = False
     write_books(os.path.join(out, "books.json"), materials, light, args.exposure)
 
     export_glb(os.path.join(out, "room.glb"), list(objects.values()) + [sky])

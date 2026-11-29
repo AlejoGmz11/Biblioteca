@@ -23,10 +23,11 @@ export class Atmosphere {
   readonly group = new Group();
   private readonly dust: Points;
   private readonly home: Float32Array;
+  private readonly beams: { material: MeshBasicMaterial; opacity: number; center: Vector3; normal: Vector3 }[] = [];
 
   constructor(data: RoomData) {
     const { theta, radius, sill, spring } = data.window;
-    const center = new Vector3(...polar(theta, data.room.radius - 0.45, spring + 0.1));
+    const center = new Vector3(...polar(theta, data.room.upperRadius - 0.45, spring + 0.1));
     // Mismo punto del piso al que apunta el sol en Blender: (x 1.5, y 0.9) → z -0.9.
     const target = new Vector3(1.3, 0, -0.9);
     const across = new Vector3(Math.cos(theta), 0, Math.sin(theta));
@@ -76,6 +77,12 @@ export class Atmosphere {
         toneMapped: false
       });
       this.group.add(new Mesh(geometry, material));
+      this.beams.push({
+        material,
+        opacity: beam.opacity,
+        center: a.clone().add(b).add(c).add(d).multiplyScalar(0.25),
+        normal: b.clone().sub(a).cross(d.clone().sub(a)).normalize()
+      });
     }
 
     const count = 700;
@@ -105,6 +112,15 @@ export class Atmosphere {
       })
     );
     this.group.add(this.dust);
+  }
+
+  /** Apaga los haces vistos de canto, que se notarían como rayas finas. */
+  face(viewer: Vector3): void {
+    const toViewer = new Vector3();
+    for (const { material, opacity, center, normal } of this.beams) {
+      const facing = Math.abs(toViewer.copy(viewer).sub(center).normalize().dot(normal));
+      material.opacity = opacity * Math.min(1, facing / 0.35) ** 2;
+    }
   }
 
   /** Mueve el polvo; `seconds` es el tiempo transcurrido desde el inicio. */

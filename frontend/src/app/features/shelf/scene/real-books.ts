@@ -3,21 +3,21 @@ import { DoubleSide, Group, Mesh, MeshBasicMaterial } from 'three';
 import { PlacedBook, Plate, ShelfPlan } from '../layout/shelf-layout';
 import { BACK_DEPTH, BookSpot, QuadBuffer, SEGMENTS, lightAtHeight, placer, spineProfile } from './book-geometry';
 import { polar } from './camera-rail';
-import { Rgb, RoomData } from './room-data';
-import { plateTexture, spineTexture } from './spine-texture';
+import { Rgb } from './room-data';
+import { leatherColor, plateTexture, spineTexture } from './spine-texture';
 
 /** Los libros propios se ven algo más iluminados que los genéricos. */
 const GAIN = 1.35;
 const MIN_LIGHT = 0.32;
 const PLATE_HEIGHT = 0.048;
 
-export function buildLibrary(data: RoomData, plan: ShelfPlan, anisotropy: number): Group {
+export function buildLibrary(plan: ShelfPlan, anisotropy: number): Group {
   const group = new Group();
   for (const book of plan.books) {
     group.add(realBook(book, anisotropy));
   }
   for (const plate of plan.plates) {
-    group.add(categoryPlate(data, plate, anisotropy));
+    group.add(categoryPlate(plate, anisotropy));
   }
   return group;
 }
@@ -87,16 +87,25 @@ function realBook(placed: PlacedBook, anisotropy: number): Mesh {
     );
   }
 
-  const texture = spineTexture(placed.book, placed.category, placed.color, spot.width / spot.height, anisotropy);
+  // Hasta que llegue la portada, el lomo usa el color de su categoría.
+  const leather = leatherColor(placed.color, placed.category, placed.book.id);
+  const texture = spineTexture(placed.book, leather, spot.width / spot.height, anisotropy);
   const mesh = new Mesh(buffer.build(), new MeshBasicMaterial({ map: texture, vertexColors: true, side: DoubleSide }));
   mesh.name = `book-${placed.book.id}`;
   mesh.userData = { bookId: placed.book.id };
   return mesh;
 }
 
-function categoryPlate(data: RoomData, plate: Plate, anisotropy: number): Mesh {
+/** Repinta el lomo del estante con otro color de fondo. */
+export function paintSpine(mesh: Mesh, { book, width, height }: PlacedBook, color: Rgb, anisotropy: number): void {
+  const material = mesh.material as MeshBasicMaterial;
+  material.map?.dispose();
+  material.map = spineTexture(book, color, width / height, anisotropy);
+}
+
+function categoryPlate(plate: Plate, anisotropy: number): Mesh {
   // Justo delante de la moldura de la repisa, que sobresale 8 mm del borde.
-  const radius = data.room.spineRadius - 0.057;
+  const radius = plate.radius - 0.057;
   const buffer = new QuadBuffer();
   const segments = 8;
   const luminance = 0.2126 * plate.light[0] + 0.7152 * plate.light[1] + 0.0722 * plate.light[2];

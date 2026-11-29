@@ -16,7 +16,22 @@ export type FillerBook = [
 export interface RoomData {
   version: number;
   exposure: number;
-  room: { radius: number; spineRadius: number; rowHeight: number; plankThickness: number; ceiling: number };
+  room: {
+    radius: number;
+    spineRadius: number;
+    /** El piso alto está más atrás: tiene su propia pared y plano de lomos. */
+    upperRadius: number;
+    upperSpineRadius: number;
+    rowHeight: number;
+    plankThickness: number;
+    ceiling: number;
+  };
+  /** Baranda del balcón: radio, altura del piso y del pasamanos. */
+  balcony: { radius: number; floor: number; handrail: number };
+  /** Escalera corrediza, exportada en el ángulo `theta`. */
+  ladder: { theta: number; footRadius: number; railRadius: number; railHeight: number; width: number };
+  /** Punto de vista del pasillo de arriba; `turn` se mide desde la tangente. */
+  upper: { radius: number; height: number; turn: number; pitch: number };
   camera: {
     radius: number;
     theta: number;

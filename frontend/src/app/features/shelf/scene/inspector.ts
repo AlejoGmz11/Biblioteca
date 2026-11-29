@@ -24,6 +24,7 @@ import { ShelfBook } from '../../../core/models';
 import { backCover, frontCover } from './cover-texture';
 import { InspectBook } from './inspect-book';
 import { Insets, bezier, clampPitch, clampZoom, easeInOut, frameBook } from './inspect-math';
+import { Rgb } from './room-data';
 import { leatherColor, spineTexture } from './spine-texture';
 
 const DURATION = 0.8;
@@ -45,7 +46,9 @@ interface Session {
   source: Object3D;
   book: InspectBook;
   size: { width: number; height: number; thickness: number };
-  leather: [number, number, number];
+  /** Color del lomo, los cantos y la contratapa. */
+  leather: Rgb;
+  description: string | null;
   shelfPosition: Vector3;
   shelfRotation: Quaternion;
   pullPosition: Vector3;
@@ -91,13 +94,14 @@ export class Inspector {
     return this.session && !this.session.closing ? this.session.placed.book.id : null;
   }
 
-  open(placed: PlacedBook, source: Object3D, insets: Insets): void {
+  /** `coverTone` es el color de la portada, si ya se conoce. */
+  open(placed: PlacedBook, source: Object3D, insets: Insets, coverTone: Rgb | null): void {
     this.finish();
     const book: ShelfBook = placed.book;
     const size = { width: placed.height * COVER_RATIO, height: placed.height, thickness: placed.width };
-    const leather = leatherColor(placed.color, placed.category, book.id);
+    const leather = coverTone ?? leatherColor(placed.color, placed.category, book.id);
     const inspected = new InspectBook(size, leather, {
-      spine: spineTexture(book, placed.category, placed.color, size.thickness / size.height, this.anisotropy),
+      spine: spineTexture(book, leather, size.thickness / size.height, this.anisotropy),
       front: frontCover(book, leather, null, this.anisotropy),
       back: backCover(book, leather, null, this.anisotropy)
     });
@@ -118,6 +122,7 @@ export class Inspector {
       book: inspected,
       size,
       leather,
+      description: null,
       shelfPosition,
       shelfRotation,
       pullPosition: shelfPosition.clone().addScaledVector(outward, -0.42),
@@ -143,12 +148,20 @@ export class Inspector {
     }
   }
 
-  setCover(bookId: number, image: ImageBitmap): boolean {
+  setCover(bookId: number, image: ImageBitmap, coverTone: Rgb | null): boolean {
     const session = this.session;
     if (!session || session.placed.book.id !== bookId) {
       return false;
     }
-    session.book.setFront(frontCover(session.placed.book, session.leather, image, this.anisotropy));
+    const { placed, size, book } = session;
+    session.book.setFront(frontCover(placed.book, session.leather, image, this.anisotropy));
+    // La portada llegó con el libro ya afuera: lomo, cantos y contratapa se ponen a juego.
+    if (coverTone && coverTone !== session.leather) {
+      session.leather = coverTone;
+      session.book.setColor(coverTone);
+      session.book.setSpine(spineTexture(placed.book, coverTone, size.thickness / size.height, this.anisotropy));
+      session.book.setBack(backCover(placed.book, coverTone, session.description, this.anisotropy));
+    }
     return true;
   }
 
@@ -157,6 +170,7 @@ export class Inspector {
     if (!session || session.placed.book.id !== bookId) {
       return false;
     }
+    session.description = description;
     session.book.setBack(backCover(session.placed.book, session.leather, description, this.anisotropy));
     return true;
   }
@@ -235,8 +249,9 @@ export class Inspector {
     session.book.group.quaternion.copy(session.shelfRotation).slerp(facing, eased);
     this.shadeMaterial.opacity = DIM * eased;
 
-    // La luz entra desde arriba a la izquierda de quien mira.
-    this.light.position.copy(target).add(basis(-0.7, 0.9, 0.8));
+    // La luz entra desde arriba, apenas a la izquierda: en la postura inicial
+    // ilumina parejo el lomo y la portada.
+    this.light.position.copy(target).add(basis(-0.35, 0.8, 1));
     this.light.target.position.copy(target);
     return true;
   }

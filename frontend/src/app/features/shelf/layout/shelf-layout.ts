@@ -14,7 +14,9 @@ const END_THETA = 2.45;
 /** Filas a la altura de la vista, en orden de lectura; las demás se usan después. */
 const MAIN_ROWS = [1.74, 1.36, 0.98];
 const EXTRA_ROWS = [0.6, 2.12, 0.22];
-/** Las repisas por encima de esta altura son del balcón y no reciben libros. */
+/** Filas del piso alto, empezando por las que quedan a la vista desde el pasillo. */
+const UPPER_ROWS = [4.06, 3.68, 3.3, 4.44, 2.92, 4.82];
+/** Las repisas por encima de esta altura son del balcón. */
 const LOWER_LEVEL_TOP = 2.5;
 /** Metros libres a cada lado de un libro propio. */
 const EDGE = 0.004;
@@ -48,6 +50,8 @@ export interface Plate {
   label: string;
   theta: number;
   z: number;
+  /** Radio del plano de lomos de su repisa. */
+  radius: number;
   width: number;
   light: Rgb;
 }
@@ -108,13 +112,14 @@ export function plateWidth(label: string): number {
   return Math.min(0.36, Math.max(0.15, 0.06 + label.length * 0.014));
 }
 
-/** Índices de repisa en el orden en que se llenan. */
+/**
+ * Índices de repisa en el orden en que se llenan: primero todo el piso de abajo y
+ * recién cuando no entra más, el de arriba.
+ */
 export function shelfOrder(data: RoomData): number[] {
-  const lower = data.shelves
-    .map(([t0, , z], index) => ({ index, t0, z }))
-    .filter((shelf) => shelf.z < LOWER_LEVEL_TOP);
+  const shelves = data.shelves.map(([t0, , z], index) => ({ index, t0, z }));
   const inView = (t0: number) => t0 >= START_THETA && t0 < END_THETA;
-  const bays = [...new Set(lower.map((s) => s.t0))].sort((a, b) => a - b);
+  const bays = [...new Set(shelves.map((s) => s.t0))].sort((a, b) => a - b);
   // Primero los módulos visibles, de izquierda a derecha; después los que siguen
   // a la derecha y por último los de la izquierda.
   const front = bays.filter(inView);
@@ -124,7 +129,7 @@ export function shelfOrder(data: RoomData): number[] {
   const take = (bayList: number[], rows: number[]) => {
     for (const bay of bayList) {
       for (const row of rows) {
-        const shelf = lower.find((s) => s.t0 === bay && Math.abs(s.z - row) < 0.01);
+        const shelf = shelves.find((s) => s.t0 === bay && Math.abs(s.z - row) < 0.01);
         if (shelf) {
           order.push(shelf.index);
         }
@@ -134,6 +139,8 @@ export function shelfOrder(data: RoomData): number[] {
   take(front, MAIN_ROWS);
   take(front, EXTRA_ROWS);
   take(rest, [...MAIN_ROWS, ...EXTRA_ROWS]);
+  take(front, UPPER_ROWS);
+  take(rest, UPPER_ROWS);
   return order;
 }
 
@@ -141,7 +148,8 @@ export function planShelves(data: RoomData, books: ShelfBook[]): ShelfPlan {
   const order = shelfOrder(data);
   const placed: PlacedBook[] = [];
   const plates: Plate[] = [];
-  const radius = data.room.spineRadius;
+  const radiusOf = (shelf: number) =>
+    data.shelves[shelf][2] < LOWER_LEVEL_TOP ? data.room.spineRadius : data.room.upperSpineRadius;
   const fillersByShelf = new Map<number, FillerBook[]>();
   for (const filler of data.books) {
     const list = fillersByShelf.get(filler[0]) ?? [];
@@ -152,7 +160,7 @@ export function planShelves(data: RoomData, books: ShelfBook[]): ShelfPlan {
   let slot = 0; // posición dentro de `order`
   let cursor = 0; // metros ocupados en la repisa actual
   let unplaced = 0;
-  const length = (shelf: number) => (data.shelves[shelf][1] - data.shelves[shelf][0]) * radius;
+  const length = (shelf: number) => (data.shelves[shelf][1] - data.shelves[shelf][0]) * radiusOf(shelf);
   const nextShelf = () => {
     slot++;
     cursor = 0;
@@ -175,6 +183,7 @@ export function planShelves(data: RoomData, books: ShelfBook[]): ShelfPlan {
       }
       const shelf = order[slot];
       const [t0, , z] = data.shelves[shelf];
+      const radius = radiusOf(shelf);
       const at = cursor + EDGE;
       const theta = t0 + (at + width / 2) / radius;
       const light = lightAt(fillersByShelf.get(shelf) ?? [], theta);
@@ -197,11 +206,13 @@ export function planShelves(data: RoomData, books: ShelfBook[]): ShelfPlan {
     }
     if (start) {
       const [t0, , z] = data.shelves[start.shelf];
+      const radius = radiusOf(start.shelf);
       const theta = t0 + (start.at + plate / 2) / radius;
       plates.push({
         label: group.name,
         theta,
         z,
+        radius,
         width: plate,
         light: lightAt(fillersByShelf.get(start.shelf) ?? [], theta).low
       });
@@ -211,7 +222,7 @@ export function planShelves(data: RoomData, books: ShelfBook[]): ShelfPlan {
     }
   }
 
-  return { books: placed, plates, fillers: withoutOverlaps(data.books, placed, radius), unplaced };
+  return { books: placed, plates, fillers: withoutOverlaps(data.books, placed), unplaced };
 }
 
 /** Luz del libro genérico más cercano en esa repisa. */
@@ -235,10 +246,10 @@ export function fillerSpan(filler: FillerBook): [number, number] {
   return [theta - half, theta + half + extra];
 }
 
-function withoutOverlaps(fillers: FillerBook[], placed: PlacedBook[], radius: number): FillerBook[] {
+function withoutOverlaps(fillers: FillerBook[], placed: PlacedBook[]): FillerBook[] {
   const taken = new Map<number, [number, number][]>();
   for (const item of placed) {
-    const half = (item.width / 2 + EDGE) / radius;
+    const half = (item.width / 2 + EDGE) / item.radius;
     const list = taken.get(item.shelf) ?? [];
     list.push([item.theta - half, item.theta + half]);
     taken.set(item.shelf, list);
