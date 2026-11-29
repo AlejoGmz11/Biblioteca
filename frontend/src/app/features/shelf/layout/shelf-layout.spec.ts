@@ -30,6 +30,7 @@ function book(title: string, categories: string[] = [], extra: Partial<ShelfBook
 }
 
 const RADIUS = 4.3;
+const UPPER_RADIUS = 4.75;
 const BAYS = [0.1, 0.4, 0.7, 1.0, 1.3];
 const ROWS = [0.22, 0.6, 0.98, 1.36, 1.74, 2.12, 2.92];
 
@@ -45,7 +46,8 @@ function room(): RoomData {
     }
     return fillers;
   });
-  return { room: { spineRadius: RADIUS, rowHeight: 0.38, plankThickness: 0.04 }, shelves, books } as unknown as RoomData;
+  const measures = { spineRadius: RADIUS, upperSpineRadius: UPPER_RADIUS, rowHeight: 0.38, plankThickness: 0.04 };
+  return { room: measures, shelves, books } as unknown as RoomData;
 }
 
 const span = (placed: PlacedBook): [number, number] => [
@@ -90,7 +92,7 @@ describe('bookSize', () => {
 });
 
 describe('shelfOrder', () => {
-  it('empieza a la altura de la vista, en el primer módulo visible, sin usar el balcón', () => {
+  it('empieza a la altura de la vista, en el primer módulo visible', () => {
     const data = room();
     const shelves = shelfOrder(data).map((index) => data.shelves[index]);
 
@@ -99,8 +101,16 @@ describe('shelfOrder', () => {
       [1.0, 1.36],
       [1.0, 0.98]
     ]);
-    expect(shelves.every(([, , z]) => z < 2.5)).toBeTrue();
-    expect(shelves.length).toBe(BAYS.length * 6);
+  });
+
+  it('usa el balcón recién cuando se llena todo el piso de abajo', () => {
+    const data = room();
+    const heights = shelfOrder(data).map((index) => data.shelves[index][2]);
+    const lower = BAYS.length * 6;
+
+    expect(heights.slice(0, lower).every((z) => z < 2.5)).toBeTrue();
+    expect(heights.slice(lower).every((z) => z > 2.5)).toBeTrue();
+    expect(heights.length).toBe(BAYS.length * 7);
   });
 });
 
@@ -142,6 +152,23 @@ describe('planShelves', () => {
         return filler[0] === placed.shelf && from < b && to > a;
       });
       expect(covered).toEqual([]);
+    }
+  });
+
+  it('manda arriba solo lo que no entra abajo, sobre el plano de lomos de ese piso', () => {
+    const data = room();
+    const few = planShelves(data, library());
+    const many = planShelves(data, Array.from({ length: 700 }, (_, i) => book(`Libro ${i}`)));
+    const upper = many.books.filter((placed) => placed.z > 2.5);
+
+    expect(few.books.every((placed) => placed.z < 2.5 && placed.radius === RADIUS)).toBeTrue();
+    expect(upper.length).toBeGreaterThan(0);
+    expect(upper.every((placed) => placed.radius === UPPER_RADIUS)).toBeTrue();
+    for (const placed of upper) {
+      const [t0, t1] = data.shelves[placed.shelf];
+      const [from, to] = span(placed);
+      expect(from).toBeGreaterThanOrEqual(t0);
+      expect(to).toBeLessThanOrEqual(t1);
     }
   });
 

@@ -1,14 +1,13 @@
 /** Portada, contratapa y cantos del libro que se inspecciona. */
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import { ShelfBook } from '../../../core/models';
+import { GOLD, grainFor, inkFor } from './cover-color';
+import { Rgb } from './room-data';
 
 const SERIF = 'Georgia, "Times New Roman", serif';
-const GOLD = '#f2d592';
 const CREAM = '#efe4cc';
 export const COVER_WIDTH = 640;
 export const COVER_HEIGHT = 970;
-
-type Rgb = [number, number, number];
 
 /**
  * Reparte `text` en líneas que no superen `maxWidth`. Si no entra en `maxLines`,
@@ -63,6 +62,7 @@ function asTexture(canvas: HTMLCanvasElement, anisotropy: number): CanvasTexture
 function leatherBase(context: CanvasRenderingContext2D, [r, g, b]: Rgb, seed: number): void {
   context.fillStyle = `rgb(${r},${g},${b})`;
   context.fillRect(0, 0, COVER_WIDTH, COVER_HEIGHT);
+  const strength = grainFor([r, g, b]);
   let state = seed * 6151 + 3;
   const random = () => {
     state = (state * 1664525 + 1013904223) % 4294967296;
@@ -75,7 +75,7 @@ function leatherBase(context: CanvasRenderingContext2D, [r, g, b]: Rgb, seed: nu
     const radius = 70 + random() * 190;
     const tone = random() < 0.65 ? 0 : 255;
     const blot = context.createRadialGradient(x, y, 0, x, y, radius);
-    blot.addColorStop(0, `rgba(${tone},${tone},${tone},${0.04 + random() * 0.07})`);
+    blot.addColorStop(0, `rgba(${tone},${tone},${tone},${(0.04 + random() * 0.07) * strength})`);
     blot.addColorStop(1, `rgba(${tone},${tone},${tone},0)`);
     context.fillStyle = blot;
     context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
@@ -84,7 +84,7 @@ function leatherBase(context: CanvasRenderingContext2D, [r, g, b]: Rgb, seed: nu
   for (const [count, min, max, alpha] of [[900, 1.5, 4, 0.12], [4000, 0.5, 1.6, 0.18]]) {
     for (let i = 0; i < count; i++) {
       const tone = random() < 0.6 ? 0 : 255;
-      context.fillStyle = `rgba(${tone},${tone},${tone},${alpha * random()})`;
+      context.fillStyle = `rgba(${tone},${tone},${tone},${alpha * strength * random()})`;
       context.beginPath();
       context.arc(random() * COVER_WIDTH, random() * COVER_HEIGHT, min + random() * (max - min), 0, Math.PI * 2);
       context.fill();
@@ -92,8 +92,8 @@ function leatherBase(context: CanvasRenderingContext2D, [r, g, b]: Rgb, seed: nu
   }
 }
 
-function frame(context: CanvasRenderingContext2D): void {
-  context.strokeStyle = GOLD;
+function frame(context: CanvasRenderingContext2D, ink: string): void {
+  context.strokeStyle = ink;
   context.lineWidth = 7;
   context.strokeRect(34, 34, COVER_WIDTH - 68, COVER_HEIGHT - 68);
   context.lineWidth = 2;
@@ -140,11 +140,12 @@ export function frontCover(
   }
 
   leatherBase(context, leather, book.id);
-  frame(context);
-  context.fillStyle = GOLD;
+  const ink = inkFor(leather);
+  frame(context, ink);
+  context.fillStyle = ink;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.shadowColor = 'rgba(0,0,0,0.6)';
+  context.shadowColor = ink === GOLD ? 'rgba(0,0,0,0.6)' : 'transparent';
   context.shadowOffsetY = 3;
   const size = book.title.length > 40 ? 52 : 68;
   paragraph(context, book.title.toUpperCase(), 230, size, 6);
@@ -162,19 +163,20 @@ export function backCover(
 ): CanvasTexture {
   const [canvas, context] = surface(COVER_WIDTH, COVER_HEIGHT);
   leatherBase(context, leather, book.id + 1);
-  frame(context);
+  const ink = inkFor(leather);
+  frame(context, ink);
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillStyle = GOLD;
+  context.fillStyle = ink;
   const heading = paragraph(context, book.title, 110, 38, 3);
   context.fillRect(COVER_WIDTH / 2 - 60, 110 + heading, 120, 3);
 
-  context.fillStyle = CREAM;
+  context.fillStyle = ink === GOLD ? CREAM : ink;
   const top = 160 + heading;
   const lines = Math.floor((820 - top) / 35);
   paragraph(context, description?.trim() || book.author, top, 28, lines, '');
 
-  context.fillStyle = GOLD;
+  context.fillStyle = ink;
   const details = [book.pages ? `${book.pages} páginas` : null, book.rating ? `★ ${book.rating} de 5` : null]
     .filter(Boolean)
     .join('  ·  ');

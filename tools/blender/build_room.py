@@ -20,13 +20,35 @@ R = 4.6                      # radio del fondo de los estantes
 SHELF_DEPTH = 0.34
 R_FRONT = R - SHELF_DEPTH    # borde delantero de las repisas
 R_SPINE = R_FRONT + 0.045    # plano de los lomos
+UPPER_R = R + 0.45           # el piso alto está más atrás para dejar un pasillo
+UPPER_FRONT = UPPER_R - SHELF_DEPTH
+UPPER_SPINE = UPPER_FRONT + 0.045
 ROW_H = 0.38
 PLANK_T = 0.04
 LOWER_ROWS = [0.22 + ROW_H * i for i in range(6)]
 UPPER_ROWS = [2.92 + ROW_H * i for i in range(6)]
 BALCONY_Z = 2.76             # cara inferior de la losa del balcón
-BALCONY_R = 3.92             # borde interior del balcón
+BALCONY_FLOOR = BALCONY_Z + 0.07
+BALCONY_R = 3.86             # borde interior del balcón
+HANDRAIL_Z = BALCONY_Z + 0.985   # borde superior del pasamanos
 CEILING_Z = 6.5
+
+# Escalera corrediza: cuelga de un riel de bronce en el canto del balcón.
+RAIL_R = BALCONY_R - 0.07    # eje del riel
+RAIL_Z = 2.81
+LADDER_THETA = 0.62          # posición inicial; en la app se desliza
+LADDER_LEAN = math.radians(15)   # inclinación respecto de la vertical
+LADDER_WIDTH = 0.5
+LADDER_TOP = 3.36
+LADDER_R = RAIL_R - 0.065    # eje de los largueros a la altura del riel
+LADDER_FOOT_R = LADDER_R - RAIL_Z * math.tan(LADDER_LEAN)
+
+# Vista del piso alto: parado en el pasillo, girado hacia los estantes.
+UPPER_CAMERA_THETA = 1.55
+UPPER_CAMERA_R = 4.12
+UPPER_CAMERA_Z = BALCONY_FLOOR + 1.45
+UPPER_CAMERA_TURN = math.radians(-9)     # desde la tangente; negativo es hacia la pared
+UPPER_CAMERA_PITCH = math.radians(-9)
 WALL_START = math.radians(-165)
 WALL_END = math.radians(165)
 BAY = 1.30 / R               # ancho angular de un módulo
@@ -171,6 +193,33 @@ class MeshBuilder:
                             ((k + 1) * around, along + length), (k * around, along + length)])
             along += length
         self.add(material, verts, faces, charts=[(list(range(len(faces))), uvs)])
+
+    def arc_tube(self, material, t0, t1, r, z, radius, sides=10, step=math.radians(3)):
+        """Caño curvo a altura constante (el riel de la escalera)."""
+        segments = max(1, int(math.ceil((t1 - t0) / step)))
+        verts = []
+        for i in range(segments + 1):
+            t = t0 + (t1 - t0) * i / segments
+            verts += [polar(t, r + radius * math.cos(2 * math.pi * k / sides),
+                            z + radius * math.sin(2 * math.pi * k / sides))
+                      for k in range(sides)]
+        along = (t1 - t0) / segments * r
+        around = 2 * math.pi * radius / sides
+        per_chart = max(1, int(1.4 / along))
+        faces, charts = [], []
+        for first in range(0, segments, per_chart):
+            ids, uvs = [], []
+            for i in range(first, min(first + per_chart, segments)):
+                for k in range(sides):
+                    a, b = i * sides + k, i * sides + (k + 1) % sides
+                    ids.append(len(faces))
+                    # En este orden la normal apunta hacia afuera del caño.
+                    faces.append([a, b, b + sides, a + sides])
+                    u0, u1 = (i - first) * along, (i - first + 1) * along
+                    uvs.append([(u0, k * around), (u0, (k + 1) * around),
+                                (u1, (k + 1) * around), (u1, k * around)])
+            charts.append((ids, uvs))
+        self.add(material, verts, faces, charts=charts)
 
     def beam(self, material, start, end, width, thickness, up=Vector((0, 0, 1))):
         """Listón rectangular entre dos puntos."""
@@ -322,7 +371,7 @@ def make_materials():
                                   noise_scale=1.5, bump=0.05),
         "gold": noisy_material("gold", srgb("#7a5a26"), srgb("#d6ad5c"), 0.38,
                                noise_scale=60, metallic=1.0),
-        "brass": noisy_material("brass", srgb("#453418"), srgb("#75592f"), 0.34,
+        "brass": noisy_material("brass", srgb("#8a6a2c"), srgb("#d9b366"), 0.34,
                                 noise_scale=30, metallic=1.0),
         "paper": noisy_material("paper", srgb("#9a8664"), srgb("#d6c6a2"), 0.75,
                                 scale=(1, 1, 40), noise_scale=6),
@@ -364,9 +413,9 @@ def record_book(theta, z, width, height, radius, bulge, color, lean, flat=False)
     return entry
 
 
-def add_book(mb, m, theta, z, width, height, lean=0.0):
+def add_book(mb, m, theta, z, width, height, lean=0.0, spine=R_SPINE):
     leather = rng.choice(m["leathers"])
-    radius = R_SPINE + rng.uniform(-0.012, 0.018)
+    radius = spine + rng.uniform(-0.012, 0.018)
     bulge = width * rng.uniform(0.06, 0.2)
     base, tangent = spine_profile(theta, width, bulge, radius)
     pivot = polar(theta, radius, z) - tangent * (width / 2)
@@ -422,14 +471,14 @@ def add_book(mb, m, theta, z, width, height, lean=0.0):
         band(m["gold"], low + height * 0.1, low + height * 0.108, offset=0.0014)
 
 
-def add_flat_stack(mb, m, theta, z, span):
+def add_flat_stack(mb, m, theta, z, span, spine):
     level = z
     for _ in range(rng.randint(2, 4)):
         thickness = rng.uniform(0.028, 0.05)
         if level + thickness > z + 0.2:
             break
         width = span * rng.uniform(0.82, 1.0)
-        radius = R_SPINE + rng.uniform(-0.01, 0.03)
+        radius = spine + rng.uniform(-0.01, 0.03)
         pts, _ = spine_profile(theta, width, 0.006, radius)
         leather = rng.choice(m["leathers"])
         mb.prism(leather,
@@ -440,7 +489,7 @@ def add_flat_stack(mb, m, theta, z, span):
         level += thickness
 
 
-def fill_shelf(mb, m, t0, t1, z):
+def fill_shelf(mb, m, t0, t1, z, spine):
     shelf_layout.append((t0, t1, z))
     margin = 0.012 / R
     theta = t0 + margin
@@ -450,17 +499,17 @@ def fill_shelf(mb, m, t0, t1, z):
         roll = rng.random()
         if roll < 0.025 and (t1 - theta) * R > 0.32:
             span = rng.uniform(0.2, 0.28)
-            add_flat_stack(mb, m, theta + span / 2 / R_SPINE, z, span)
-            theta += (span + 0.015) / R_SPINE
+            add_flat_stack(mb, m, theta + span / 2 / spine, z, span, spine)
+            theta += (span + 0.015) / spine
             continue
         width = rng.uniform(0.022, 0.066)
-        if theta + width / R_SPINE > t1 - margin:
+        if theta + width / spine > t1 - margin:
             break
         height = min(clearance, typical * rng.uniform(0.84, 1.15))
         lean = rng.uniform(0.1, 0.22) if roll > 0.975 else 0.0
         extra = height * math.sin(lean)
-        add_book(mb, m, theta + (width / 2) / R_SPINE, z, width, height, lean)
-        theta += (width + extra + rng.uniform(0.0008, 0.0025)) / R_SPINE
+        add_book(mb, m, theta + (width / 2) / spine, z, width, height, lean, spine)
+        theta += (width + extra + rng.uniform(0.0008, 0.0025)) / spine
 
 
 # --- Sala -------------------------------------------------------------------------
@@ -479,33 +528,37 @@ def build_shelving(mb, m):
     edges = bay_edges()
     post = 0.045 / R
     for t0, t1 in zip(edges, edges[1:]):
-        for rows, level_z0, level_z1 in ((LOWER_ROWS, 0.0, 2.5), (UPPER_ROWS, 2.86, 5.22)):
+        for rows, level_z0, level_z1, back, front, spine in (
+                (LOWER_ROWS, 0.0, 2.5, R, R_FRONT, R_SPINE),
+                (UPPER_ROWS, BALCONY_FLOOR, 5.22, UPPER_R, UPPER_FRONT, UPPER_SPINE)):
             if rows is UPPER_ROWS and in_window(t0, t1):
                 continue
             level = "upper" if rows is UPPER_ROWS else "lower"
             mb.group = "inner"
-            mb.arc_box(m["wood_back"], t0, t1, R - 0.01, R + 0.06, level_z0, level_z1)
+            mb.arc_box(m["wood_back"], t0, t1, back - 0.01, back + 0.06, level_z0, level_z1)
             for z in rows:
                 mb.group = level
-                mb.arc_box(m["wood"], t0, t1, R_FRONT, R, z - PLANK_T, z, split=True)
-                mb.arc_box(m["wood"], t0 + post, t1 - post, R_FRONT - 0.008, R_FRONT,
+                mb.arc_box(m["wood"], t0, t1, front, back, z - PLANK_T, z, split=True)
+                mb.arc_box(m["wood"], t0 + post, t1 - post, front - 0.008, front,
                            z - PLANK_T - 0.008, z - PLANK_T + 0.012)
                 mb.group = "books"
-                fill_shelf(mb, m, t0 + post, t1 - post, z)
+                fill_shelf(mb, m, t0 + post, t1 - post, z, spine)
             mb.group = level
             top = rows[-1] + ROW_H - PLANK_T
-            mb.arc_box(m["wood"], t0, t1, R_FRONT, R, top, top + PLANK_T, split=True)
+            mb.arc_box(m["wood"], t0, t1, front, back, top, top + PLANK_T, split=True)
 
     for t in edges:
         inside_window = abs(t - WINDOW_THETA) < WINDOW_HALF - 1e-4
-        levels = [(0.0, 2.5)] + ([] if inside_window else [(2.86, 5.22)])
-        for z0, z1 in levels:
+        levels = [(0.0, 2.5, R, R_FRONT)]
+        if not inside_window:
+            levels.append((BALCONY_FLOOR, 5.22, UPPER_R, UPPER_FRONT))
+        for z0, z1, back, front in levels:
             mb.group = "upper" if z0 > 2 else "lower"
-            mb.arc_box(m["wood_v"], t - post, t + post, R_FRONT - 0.025, R, z0, z1)
+            mb.arc_box(m["wood_v"], t - post, t + post, front - 0.025, back, z0, z1)
             mb.arc_box(m["wood_v"], t - post * 0.55, t + post * 0.55,
-                       R_FRONT - 0.04, R_FRONT - 0.025, z0 + 0.2, z1 - 0.08)
+                       front - 0.04, front - 0.025, z0 + 0.2, z1 - 0.08)
             mb.arc_box(m["wood"], t - post * 1.35, t + post * 1.35,
-                       R_FRONT - 0.055, R_FRONT, z1 - 0.1, z1)
+                       front - 0.055, front, z1 - 0.1, z1)
 
 
 def build_moldings(mb, m):
@@ -519,20 +572,24 @@ def build_moldings(mb, m):
                          (R_FRONT - 0.07, 2.66, 2.70), (R_FRONT - 0.13, 2.70, BALCONY_Z)):
         mb.arc_box(m["wood"], s, e, r_in, R + 0.05, z0, z1)
     mb.group = "upper"
-    mb.arc_box(m["wood"], s, e, BALCONY_R, R + 0.05, BALCONY_Z, BALCONY_Z + 0.07)
+    mb.arc_box(m["wood"], s, e, BALCONY_R, UPPER_R + 0.05, BALCONY_Z, BALCONY_FLOOR)
     mb.arc_box(m["wood"], s, e, BALCONY_R - 0.035, BALCONY_R + 0.09,
                BALCONY_Z + 0.015, BALCONY_Z + 0.1)
     # Cornisa superior
     for left, right in ((s, WINDOW_THETA - WINDOW_HALF), (WINDOW_THETA + WINDOW_HALF, e)):
-        for r_in, z0, z1 in ((R_FRONT - 0.05, 5.22, 5.30), (R_FRONT - 0.02, 5.30, 5.42),
-                             (R_FRONT - 0.14, 5.42, 5.50)):
-            mb.arc_box(m["wood"], left, right, r_in, R + 0.05, z0, z1)
-    mb.arc_box(m["plaster"], s, WINDOW_THETA - WINDOW_HALF, R, R + 0.08, 5.5, CEILING_Z)
-    mb.arc_box(m["plaster"], WINDOW_THETA + WINDOW_HALF, e, R, R + 0.08, 5.5, CEILING_Z)
+        for r_in, z0, z1 in ((UPPER_FRONT - 0.05, 5.22, 5.30), (UPPER_FRONT - 0.02, 5.30, 5.42),
+                             (UPPER_FRONT - 0.14, 5.42, 5.50)):
+            mb.arc_box(m["wood"], left, right, r_in, UPPER_R + 0.05, z0, z1)
+    for left, right in ((s, WINDOW_THETA - WINDOW_HALF), (WINDOW_THETA + WINDOW_HALF, e)):
+        mb.arc_box(m["plaster"], left, right, UPPER_R, UPPER_R + 0.08, 5.5, CEILING_Z)
     # Cierre detrás de la cámara para que no se escape la luz
     mb.group = "inner"
-    mb.arc_box(m["wood_back"], e, 2 * math.pi + s, R + 0.02, R + 0.1, 0, CEILING_Z,
+    behind = 2 * math.pi + s
+    mb.arc_box(m["wood_back"], e, behind, R + 0.02, R + 0.1, 0, BALCONY_Z, detail=0.5)
+    mb.arc_box(m["wood_back"], e, behind, R + 0.02, UPPER_R + 0.1, BALCONY_Z, BALCONY_FLOOR,
                detail=0.5)
+    mb.arc_box(m["wood_back"], e, behind, UPPER_R + 0.02, UPPER_R + 0.1, BALCONY_FLOOR,
+               CEILING_Z, detail=0.5)
 
 
 def build_balustrade(mb, m):
@@ -558,8 +615,8 @@ def build_window(mb, m):
     """Paño plano de revoque con un hueco en arco, marco, parteluces y cielo."""
     radial = Vector((math.sin(WINDOW_THETA), math.cos(WINDOW_THETA), 0))
     tangent = Vector((math.cos(WINDOW_THETA), -math.sin(WINDOW_THETA), 0))
-    half = R * math.sin(WINDOW_HALF)
-    dist = R * math.cos(WINDOW_HALF)
+    half = UPPER_R * math.sin(WINDOW_HALF)
+    dist = UPPER_R * math.cos(WINDOW_HALF)
 
     def at(u, z, depth=0.0):
         return radial * (dist + depth) + tangent * u + Vector((0, 0, z))
@@ -628,44 +685,63 @@ def build_floor_and_ceiling(mb, m):
     uvs = [[(tiles[i].x - left, tiles[i].y - bottom) for i in face] for face in faces]
     mb.add(m["floor"], tiles, faces, charts=[(list(range(len(faces))), uvs)])
     mb.group = "upper"
-    mb.arc_box(m["wood_back"], 0, 2 * math.pi, 0.001, R + 0.1, CEILING_Z, CEILING_Z + 0.1,
+    mb.arc_box(m["wood_back"], 0, 2 * math.pi, 0.001, UPPER_R + 0.1, CEILING_Z, CEILING_Z + 0.1,
                only=(0,), detail=0.15)
 
 
+def build_rail(mb, m):
+    """Riel de bronce en el canto del balcón, con un soporte en cada módulo."""
+    mb.group = "rail"
+    mb.arc_tube(m["brass"], WALL_START, WALL_END, RAIL_R, RAIL_Z, 0.018)
+    for t in bay_edges():
+        mb.beam(m["brass"], polar(t, RAIL_R, RAIL_Z), polar(t, BALCONY_R - 0.03, RAIL_Z),
+                0.022, 0.022)
+
+
 def build_ladder(mb, m):
-    """Escalera de tijera frente a la pared del fondo."""
+    """Escalera corrediza apoyada en el riel, con los largueros que siguen hacia arriba.
+
+    Se modela en LADDER_THETA; la app la desliza girándola sobre el eje de la sala.
+    """
     mb.group = "ladder"
-    base = Vector((0.45, 2.35, 0))
-    facing = Vector((CAMERA_POS.x - base.x, CAMERA_POS.y - base.y, 0)).normalized()
-    facing = (facing + Vector((-0.55, 0, 0))).normalized()
-    side = Vector((-facing.y, facing.x, 0))
-    height = 2.2
+    tangent = Vector((math.cos(LADDER_THETA), -math.sin(LADDER_THETA), 0))
 
-    def point(u, forward, z):
-        return base + side * u + facing * forward + Vector((0, 0, z))
+    def point(u, r, z):
+        return polar(LADDER_THETA, r, z) + tangent * u
 
+    def radius_at(z):
+        return LADDER_FOOT_R + z * math.tan(LADDER_LEAN)
+
+    def disc(material, center, radius, width, sides=14):
+        ring = [center + Vector((0, 0, radius * math.sin(2 * math.pi * k / sides)))
+                + polar(LADDER_THETA, radius * math.cos(2 * math.pi * k / sides), 0)
+                for k in range(sides)]
+        mb.prism(material, [p - tangent * width / 2 for p in ring],
+                 [p + tangent * width / 2 for p in ring])
+
+    side = LADDER_WIDTH / 2
     for sign in (-1, 1):
-        foot, head = point(sign * 0.31, 0.55, 0.03), point(sign * 0.21, -0.02, height)
-        mb.beam(m["wood_v"], foot, head, 0.05, 0.095, up=side)
-        back_foot = point(sign * 0.33, -0.62, 0.03)
-        mb.beam(m["wood_v"], back_foot, head, 0.045, 0.06, up=side)
-        mb.beam(m["brass"], point(sign * 0.31, 0.57, 0.0), point(sign * 0.31, 0.54, 0.09),
-                0.07, 0.115, up=side)
-        mb.beam(m["brass"], point(sign * 0.33, -0.64, 0.0), point(sign * 0.33, -0.61, 0.08),
-                0.065, 0.08, up=side)
-    for i in range(1, 8):
-        z = i * height / 8
-        k = z / height
-        forward = 0.55 + (-0.57) * k
-        half = 0.31 - 0.10 * k
-        mb.beam(m["wood"], point(-half, forward, z), point(half, forward, z),
-                0.13, 0.032, up=Vector((0, 0, 1)))
-    mb.beam(m["wood"], point(-0.27, -0.02, height + 0.02), point(0.27, -0.02, height + 0.02),
-            0.2, 0.05, up=Vector((0, 0, 1)))
-    for z in (0.55, 1.2):
-        k = z / height
-        mb.beam(m["wood_v"], point(-(0.33 - 0.12 * k), -0.62 + 0.6 * k, z),
-                point(0.33 - 0.12 * k, -0.62 + 0.6 * k, z), 0.035, 0.025)
+        u = sign * side
+        foot = point(u, radius_at(0.07), 0.07)
+        bend = point(u, LADDER_R, RAIL_Z)
+        head = point(u, LADDER_R + 0.012, LADDER_TOP)
+        mb.beam(m["wood_v"], foot, bend, 0.085, 0.036, up=tangent)
+        mb.beam(m["wood_v"], bend - Vector((0, 0, 0.02)), head, 0.05, 0.034, up=tangent)
+        # Pomo, gancho sobre el riel, zapata y rueda de bronce.
+        mb.lathe(m["brass"], head, [(0.0, 0.019), (0.02, 0.028), (0.045, 0.024), (0.06, 0.004)],
+                 sides=10)
+        over = point(u, RAIL_R + 0.024, RAIL_Z + 0.034)
+        mb.beam(m["brass"], point(u, LADDER_R, RAIL_Z + 0.034), over, 0.014, 0.03, up=tangent)
+        mb.beam(m["brass"], over, point(u, RAIL_R + 0.026, RAIL_Z - 0.012), 0.014, 0.03,
+                up=tangent)
+        mb.beam(m["brass"], point(u, radius_at(0.055), 0.055), point(u, radius_at(0.16), 0.16),
+                0.095, 0.042, up=tangent)
+        disc(m["brass"], point(u, radius_at(0.045), 0.045), 0.045, 0.024)
+    step = 0.265
+    for i in range(1, 10):
+        z = i * step
+        mb.beam(m["wood"], point(-side, radius_at(z), z), point(side, radius_at(z), z),
+                0.125, 0.03)
 
 
 def build_sample_titles(m):
@@ -737,8 +813,8 @@ def build_haze(density):
     output = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
     links.new(volume.outputs[0], output.inputs["Volume"])
     mb = MeshBuilder()
-    s = R + 0.2
-    ring = lambda z: [Vector((-s, -s, z)), Vector((s, -s, z)),
+    s = UPPER_R + 0.2
+    ring =lambda z: [Vector((-s, -s, z)), Vector((s, -s, z)),
                       Vector((s, s, z)), Vector((-s, s, z))]
     mb.prism(mat, ring(0.005), ring(CEILING_Z - 0.02))
     mb.build()
@@ -760,14 +836,19 @@ def build_dust(m, window_center):
     mb.build()
 
 
-def build_camera():
+def build_camera(view="lower"):
     cam = bpy.data.cameras.new("camera")
     cam.lens = CAMERA_LENS
     cam.sensor_width = 36
     cam.dof.use_dof = False
     obj = bpy.data.objects.new("camera", cam)
-    obj.location = CAMERA_POS
-    obj.rotation_euler = (math.radians(90) + CAMERA_PITCH, 0, CAMERA_YAW)
+    if view == "upper":
+        obj.location = polar(UPPER_CAMERA_THETA, UPPER_CAMERA_R, UPPER_CAMERA_Z)
+        yaw = math.pi / 2 - UPPER_CAMERA_THETA + UPPER_CAMERA_TURN
+        obj.rotation_euler = (math.radians(90) + UPPER_CAMERA_PITCH, 0, yaw)
+    else:
+        obj.location = CAMERA_POS
+        obj.rotation_euler = (math.radians(90) + CAMERA_PITCH, 0, CAMERA_YAW)
     bpy.context.scene.collection.objects.link(obj)
     bpy.context.scene.camera = obj
 
@@ -806,6 +887,8 @@ def parse_args():
     parser.add_argument("--scale", type=int, default=100)
     parser.add_argument("--exposure", type=float, default=0.3)
     parser.add_argument("--haze", type=float, default=0.014)
+    parser.add_argument("--view", choices=("lower", "upper"), default="lower",
+                        help="punto de vista de la vista previa")
     return parser.parse_args(argv)
 
 
@@ -819,6 +902,7 @@ def build_geometry():
     build_moldings(mb, m)
     build_balustrade(mb, m)
     window_center, radial = build_window(mb, m)
+    build_rail(mb, m)
     build_ladder(mb, m)
     return m, mb, window_center, radial
 
@@ -832,7 +916,7 @@ def main():
     if args.haze > 0:
         build_haze(args.haze)
     build_dust(m, window_center)
-    build_camera()
+    build_camera(args.view)
     if args.save:
         bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath(args.save))
     if args.render:

@@ -1,6 +1,6 @@
 # Plan: biblioteca 3D de libros leídos (`/shelf`)
 
-Estado: fases 0 a 5 y 7 terminadas, y de la 6 el hover y el clic. Faltan la escalera (cambio de nivel) y la fase 8.
+Estado: fases 0 a 7 terminadas. Falta la fase 8.
 
 Vista previa de la sala (render de Blender):
 
@@ -16,6 +16,8 @@ Hornear y exportar los recursos de la app (tarda varios minutos):
 
 Agregar `--reuse` vuelve a generar las texturas con otra exposición (`--exposure`) sin hornear de nuevo, siempre que la geometría no haya cambiado.
 
+La vista previa del segundo piso se pide con `--view upper`.
+
 ## Decisiones cerradas
 
 - **Estilo:** galería curva. Pared curva de roble oscuro cerca de la cámara, balcón con balaustrada, ventana arqueada al fondo con haces de luz y polvo, escalera y piso de piedra.
@@ -25,7 +27,9 @@ Agregar `--reuse` vuelve a generar las texturas con otra exposición (`--exposur
 
 ## Qué se ve y cómo se usa
 
-- La cámara se desliza sobre un riel curvo con scroll o arrastre. La escalera cambia de nivel.
+- La cámara se desliza sobre un riel curvo con scroll o arrastre.
+- La escalera cuelga de un riel de bronce en el canto del balcón y se desliza arrastrándola. Si la cámara avanza hasta ella, la empuja.
+- Tocar la escalera (o el botón "Subir al segundo piso") lleva la cámara arriba; allí se camina por el pasillo y se mira arriba y abajo. `Esc`, el botón o la escalera bajan.
 - Cada categoría ocupa un tramo continuo de la pared, con una placa de latón en la repisa.
 - Los libros terminados tienen lomo propio. El resto son genéricos.
 - Hover: el libro asoma unos centímetros y aparece su título.
@@ -38,6 +42,7 @@ Agregar `--reuse` vuelve a generar las texturas con otra exposición (`--exposur
 3. Los libros sin categoría van al final, en "Sin categoría".
 4. Dentro de la categoría: saga y número de saga; después autor y título.
 5. Los libros reales llenan primero las filas a la altura de la vista, empezando por el módulo cercano a la derecha al entrar.
+6. El segundo piso recibe libros propios solo cuando no entran más abajo.
 
 ## Arquitectura
 
@@ -48,8 +53,9 @@ Todo se genera con scripts de Python ejecutados con `blender --background --pyth
 - Geometría: pared curva, repisas, cornisas, balcón, ventana, escalera, piso.
 - Materiales procedurales (madera, piedra, latón). Sin texturas descargadas en la primera versión.
 - Horneado de la imagen final (color y luz) por grupos, con libros de relleno presentes para que las repisas tengan sus sombras. Los libros no van en el modelo.
-- Salidas en `frontend/public/shelf-assets/`: `room.glb` comprimido, una textura `.webp` por grupo y `books.json` (repisas, libros de relleno y la luz medida sobre cada lomo). La app dibuja los libros leyendo ese archivo.
-- Los reflejos no se hornean (salvo en la escalera): quedaban como manchas blancas.
+- Salidas en `frontend/public/shelf-assets/`: `room.glb` comprimido, una textura `.webp` por grupo y `books.json` (repisas, libros de relleno, la luz medida sobre cada lomo y las medidas del balcón y la escalera). La app dibuja los libros leyendo ese archivo.
+- Los reflejos no se hornean (salvo en la escalera y su riel): quedaban como manchas blancas.
+- La escalera se hornea aparte y no deja sombra en la sala, porque en la app se mueve.
 - Renders de vista previa en PNG para aprobar el aspecto antes de exportar.
 - Objetivo de peso: menos de 15 MB en total.
 
@@ -59,7 +65,7 @@ Todo se genera con scripts de Python ejecutados con `blender --background --pyth
 - Render solo en el navegador (SSR). Sin WebGL se muestra un aviso con enlace a `/books`.
 - Separación:
   - Lógica de acomodo (pura, testeable): libros + `books.json` → posiciones.
-  - Generador de texturas de lomo, contratapa y portada de respaldo en canvas. Color de la categoría (con color de respaldo si es `null`), grosor según `pages`.
+  - Generador de texturas de lomo, contratapa y portada de respaldo en canvas. Lomo, cantos y contratapa toman el color de fondo de la portada, con letra dorada u oscura según contraste; sin portada, usan el de la categoría (con color de respaldo si es `null`). Grosor según `pages`.
   - Escena three.js: sala, libros instanciados, cámara, interacción, inspección.
   - Componente Angular con la interfaz superpuesta y la limpieza de recursos al salir.
 - Genéricos en una sola malla con color por vértice (color del cuero × luz medida en Blender) y una textura de desgaste.
@@ -80,7 +86,7 @@ Todo se genera con scripts de Python ejecutados con `blender --background --pyth
 | 3 | Página `/shelf` con sala y cámara en riel | Se recorre fluido en tu máquina |
 | 4 | Endpoint `shelf` y tests | Responde solo libros terminados del usuario |
 | 5 | Libros: genéricos, lomos reales, categorías y placas | Tus libros reales aparecen ordenados |
-| 6 | Hover, click y escalera | Se puede elegir cualquier libro y cambiar de nivel |
+| 6 | Hover, click, escalera corrediza y segundo piso | Se puede elegir cualquier libro y cambiar de nivel |
 | 7 | Inspección con portada real y proxy | Se gira el libro y la portada carga |
 | 8 | Pulido: rendimiento, móvil, teclado, `prefers-reduced-motion`, tests | Cumple el objetivo de rendimiento |
 

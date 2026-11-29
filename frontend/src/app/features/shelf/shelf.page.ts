@@ -11,17 +11,21 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { EMPTY, Observable, Subscription, catchError, concatMap, from, map, mergeMap, shareReplay } from 'rxjs';
 import { ShelfBook } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
 import { SeoService } from '../../core/services/seo.service';
 import { ShelfBookPanelComponent } from './book-panel.component';
 import type { LibraryScene } from './scene/library-scene';
+import type { Level } from './scene/levels';
 
 /** Radianes de riel por píxel arrastrado o desplazado. */
 const DRAG_SPEED = 0.0032;
 const WHEEL_SPEED = 0.0011;
 const KEY_STEP = 0.18;
+/** Radianes de inclinación por píxel arrastrado en el pasillo de arriba, y por tecla. */
+const TILT_SPEED = 0.0022;
+const KEY_TILT = 0.1;
 /** Píxeles que puede moverse el puntero sin que un toque pase a ser arrastre. */
 const TAP_SLOP = 6;
 /** Píxeles de giro por cada pulsación de flecha con un libro abierto. */
@@ -30,6 +34,10 @@ const KEY_TURN = 40;
 const WIDE = 768;
 /** Distancia mínima del centro de la etiqueta a los costados de la pantalla. */
 const TIP_MARGIN = 120;
+/** Portadas que se piden a la vez para colorear los lomos. */
+const COVER_REQUESTS = 4;
+
+const hasCover = (book: ShelfBook) => !!(book.imagePath || book.imageUrl);
 
 interface Gesture {
   startX: number;
@@ -37,11 +45,14 @@ interface Gesture {
   x: number;
   y: number;
   dragging: boolean;
+  /** El arrastre corre la escalera en vez de mover la cámara. */
+  ladder: boolean;
 }
 
+/** Etiqueta del libro o de la escalera bajo el puntero. */
 interface Tooltip {
   title: string;
-  author: string;
+  detail: string;
   x: number;
   y: number;
 }
@@ -51,7 +62,7 @@ interface Tooltip {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, ShelfBookPanelComponent],
   template: `
-    <section class="fixed inset-0 z-40 bg-black text-amber-50" aria-labelledby="shelf-title" (keydown.escape)="close()">
+    <section class="fixed inset-0 z-40 bg-black text-amber-50" aria-labelledby="shelf-title" (keydown.escape)="back()">
       <h1 id="shelf-title" class="sr-only">Mi biblioteca en 3D</h1>
 
       <canvas
@@ -61,7 +72,7 @@ interface Tooltip {
         [class.cursor-pointer]="tooltip()"
         tabindex="0"
         role="application"
-        aria-label="Sala de la biblioteca. Usá las flechas para recorrerla o para girar el libro abierto."
+        aria-label="Sala de la biblioteca. Usá las flechas para recorrerla, para mirar arriba y abajo en el segundo piso o para girar el libro abierto."
         (pointerdown)="pointerDown($event)"
         (pointermove)="pointerMove($event)"
         (pointerup)="pointerUp($event)"
@@ -88,16 +99,35 @@ interface Tooltip {
             [style.top.px]="tip.y - 14"
           >
             <p class="font-serif text-amber-100">{{ tip.title }}</p>
-            <p class="text-xs text-amber-50/70">{{ tip.author }}</p>
+            <p class="text-xs text-amber-50/70">{{ tip.detail }}</p>
           </div>
         }
 
         @if (selected(); as book) {
           <app-shelf-book-panel [book]="book" (closed)="close()" />
         } @else {
-          <p class="pointer-events-none absolute inset-x-0 bottom-4 px-4 text-center text-sm text-amber-100/80">
-            Arrastrá, usá la rueda o las flechas para recorrer la sala. Tocá un libro para verlo.
-          </p>
+          <div class="pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center gap-3 px-4">
+            <button
+              type="button"
+              class="pointer-events-auto self-end rounded-lg bg-black/65 px-4 py-2 text-sm font-semibold backdrop-blur hover:bg-black/85 aria-disabled:opacity-60"
+              [attr.aria-disabled]="level() === 'moving'"
+              (click)="changeLevel()"
+            >
+              @switch (level()) {
+                @case ('lower') { ↑ Subir al segundo piso }
+                @case ('upper') { ↓ Bajar }
+                @default { En la escalera… }
+              }
+            </button>
+            <p class="text-center text-sm text-amber-100/80">
+              @if (level() === 'upper') {
+                Arrastrá para caminar y mirar arriba o abajo. Tocá un libro para verlo. Esc para bajar.
+              } @else {
+                Arrastrá, usá la rueda o las flechas para recorrer la sala. Tocá un libro para verlo; la escalera
+                se desliza.
+              }
+            </p>
+          </div>
         }
 
         @if (books() === 'error') {
@@ -147,12 +177,17 @@ export class ShelfPage {
   protected readonly unplaced = signal(0);
   protected readonly selected = signal<ShelfBook | null>(null);
   protected readonly tooltip = signal<Tooltip | null>(null);
+  protected readonly level = signal<Level>('lower');
 
   private scene?: LibraryScene;
   private gesture: Gesture | null = null;
   private readonly library = new Map<number, ShelfBook>();
   /** Descargas de la portada y la sinopsis del libro abierto. */
   private details = new Subscription();
+  /** Descarga de las portadas que dan color a los lomos. */
+  private spines = new Subscription();
+  /** Cada portada se pide una sola vez y la comparten el estante y el libro abierto. */
+  private readonly covers = new Map<number, Observable<Blob>>();
 
   constructor() {
     inject(SeoService).apply({
@@ -169,7 +204,8 @@ export class ShelfPage {
       return;
     }
     const { clientX: x, clientY: y } = event;
-    this.gesture = { startX: x, startY: y, x, y, dragging: false };
+    const ladder = !this.selected() && (this.scene?.grabLadder(event.offsetX, event.offsetY) ?? false);
+    this.gesture = { startX: x, startY: y, x, y, dragging: false, ladder };
     this.canvas().nativeElement.setPointerCapture(event.pointerId);
   }
 
@@ -193,8 +229,11 @@ export class ShelfPage {
     const dy = event.clientY - gesture.y;
     if (this.selected()) {
       this.scene?.rotate(dx, dy);
+    } else if (gesture.ladder) {
+      this.scene?.dragLadder(dx, dy);
     } else {
       this.scene?.move(-dx * DRAG_SPEED);
+      this.scene?.tilt(dy * TILT_SPEED);
     }
     gesture.x = event.clientX;
     gesture.y = event.clientY;
@@ -214,9 +253,11 @@ export class ShelfPage {
       }
       return;
     }
-    const id = this.scene?.pick(event.offsetX, event.offsetY);
-    if (id != null) {
-      this.open(id);
+    const target = this.scene?.pick(event.offsetX, event.offsetY);
+    if (target === 'ladder') {
+      this.changeLevel();
+    } else if (target != null) {
+      this.open(target);
     }
   }
 
@@ -236,6 +277,24 @@ export class ShelfPage {
       this.scene?.rotate(horizontal * KEY_TURN, vertical * KEY_TURN, false);
     } else if (horizontal) {
       this.scene?.move(horizontal * KEY_STEP);
+    } else {
+      this.scene?.tilt(-vertical * KEY_TILT);
+    }
+  }
+
+  /** Sube o baja por la escalera. */
+  protected changeLevel(): void {
+    const to = this.level() === 'upper' ? 'lower' : 'upper';
+    this.tooltip.set(null);
+    this.scene?.climbTo(to);
+  }
+
+  /** Esc cierra el libro abierto; sin libro, baja del segundo piso. */
+  protected back(): void {
+    if (this.selected()) {
+      this.close();
+    } else if (this.level() === 'upper') {
+      this.changeLevel();
     }
   }
 
@@ -262,6 +321,7 @@ export class ShelfPage {
             books.forEach((book) => this.library.set(book.id, book));
             this.unplaced.set(this.zone.runOutsideAngular(() => this.scene?.setLibrary(books) ?? 0));
             this.books.set(books.length ? 'shown' : 'empty');
+            this.paintSpines(books);
           } catch (error) {
             console.error('No se pudieron acomodar los libros', error);
             this.books.set('error');
@@ -277,11 +337,21 @@ export class ShelfPage {
       (event.offsetX / element.clientWidth) * 2 - 1,
       (event.offsetY / element.clientHeight) * 2 - 1
     );
-    const id = this.selected() ? null : this.scene?.hover({ x: event.offsetX, y: event.offsetY });
-    const book = id != null ? this.library.get(id) : undefined;
+    const target = this.selected() ? null : this.scene?.hover({ x: event.offsetX, y: event.offsetY });
+    const label = this.labelFor(target);
     // Cerca de los bordes la etiqueta se corre para no salirse de la pantalla.
     const x = Math.min(Math.max(event.offsetX, TIP_MARGIN), element.clientWidth - TIP_MARGIN);
-    this.tooltip.set(book ? { title: book.title, author: book.author, x, y: event.offsetY } : null);
+    this.tooltip.set(label ? { ...label, x, y: event.offsetY } : null);
+  }
+
+  private labelFor(target: number | 'ladder' | null | undefined): { title: string; detail: string } | null {
+    if (target === 'ladder') {
+      return this.level() === 'upper'
+        ? { title: 'Escalera', detail: 'Tocala para bajar' }
+        : { title: 'Escalera', detail: 'Tocala para subir o arrastrala para correrla' };
+    }
+    const book = target != null ? this.library.get(target) : undefined;
+    return book ? { title: book.title, detail: book.author } : null;
   }
 
   private open(id: number): void {
@@ -301,26 +371,43 @@ export class ShelfPage {
   private loadDetails(book: ShelfBook): void {
     this.details.unsubscribe();
     this.details = new Subscription();
-    if (book.imagePath || book.imageUrl) {
-      this.details.add(
-        this.bookService.cover(book.id).subscribe({
-          next: (blob) =>
-            void createImageBitmap(blob)
-              .then((image) => {
-                this.scene?.setCover(book.id, image);
-                image.close();
-              })
-              // Una imagen dañada deja la portada dibujada.
-              .catch(() => undefined),
-          error: () => undefined
-        })
-      );
+    if (hasCover(book)) {
+      this.details.add(this.showCover(book.id).subscribe());
     }
     this.details.add(
       this.bookService.get(book.id).subscribe({
         next: (full) => this.scene?.setDescription(book.id, full.description),
         error: () => undefined
       })
+    );
+  }
+
+  /** Trae las portadas de a pocas para que los lomos tomen su color. */
+  private paintSpines(books: ShelfBook[]): void {
+    this.spines.unsubscribe();
+    this.covers.clear();
+    this.spines = from(books.filter(hasCover))
+      .pipe(
+        mergeMap((book) => this.showCover(book.id), COVER_REQUESTS),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
+  }
+
+  /** Entrega la portada a la sala. Si falla, el libro queda con la encuadernación dibujada. */
+  private showCover(id: number): Observable<void> {
+    let cover = this.covers.get(id);
+    if (!cover) {
+      cover = this.bookService.cover(id).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+      this.covers.set(id, cover);
+    }
+    return cover.pipe(
+      concatMap((blob) => createImageBitmap(blob)),
+      map((image) => {
+        this.scene?.setCover(id, image);
+        image.close();
+      }),
+      catchError(() => EMPTY)
     );
   }
 
@@ -362,7 +449,8 @@ export class ShelfPage {
           canvas: element,
           assets: '/shelf-assets/',
           reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-          onProgress: (fraction) => this.zone.run(() => this.progress.set(fraction))
+          onProgress: (fraction) => this.zone.run(() => this.progress.set(fraction)),
+          onLevel: (level) => this.zone.run(() => this.level.set(level))
         });
         element.addEventListener('wheel', wheel, { passive: false });
         resize.observe(element);

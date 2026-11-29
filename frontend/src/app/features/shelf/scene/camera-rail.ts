@@ -1,7 +1,6 @@
 import { RoomData } from './room-data';
 
 /** Cuánto se puede deslizar la cámara por el riel, en radianes desde el punto inicial. */
-/** Más a la izquierda la cámara se mete en la escalera. */
 export const RAIL_MIN = -0.9;
 export const RAIL_MAX = 1.0;
 

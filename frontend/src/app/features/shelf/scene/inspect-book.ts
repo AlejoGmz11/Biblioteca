@@ -2,8 +2,19 @@
  * El libro cerrado que se ve en el centro: dos tapas, lomo curvo y el bloque de
  * hojas. El lomo mira hacia -X, la portada hacia +Z y el origen está en el centro.
  */
-import { BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
+import {
+  BoxGeometry,
+  BufferGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  Texture
+} from 'three';
 import { pagesTexture } from './cover-texture';
+import { Rgb } from './room-data';
 
 const BOARD = 0.0035;
 const OVERHANG = 0.0045;
@@ -20,16 +31,17 @@ export class InspectBook {
   readonly group = new Group();
   private readonly front: MeshStandardMaterial;
   private readonly back: MeshStandardMaterial;
+  private readonly spine: MeshStandardMaterial;
+  /** Cantos de las tapas, del color liso de la encuadernación. */
+  private readonly edge = paint({});
 
-  constructor(
-    size: BookDimensions,
-    leather: [number, number, number],
-    textures: { spine: Texture; front: Texture; back: Texture }
-  ) {
+  constructor(size: BookDimensions, leather: Rgb, textures: { spine: Texture; front: Texture; back: Texture }) {
     const { width, height, thickness } = size;
-    const edge = paint({ color: (leather[0] << 16) | (leather[1] << 8) | leather[2] });
+    const edge = this.edge;
+    this.setColor(leather);
     this.front = paint({ map: textures.front }, 0.45);
     this.back = paint({ map: textures.back });
+    this.spine = paint({ map: textures.spine, side: DoubleSide });
 
     // Caras de BoxGeometry: +X, -X, +Y, -Y, +Z, -Z.
     const board = (z: number, materials: MeshStandardMaterial[]) => {
@@ -49,7 +61,15 @@ export class InspectBook {
     pages.position.x = -OVERHANG / 2;
     this.group.add(pages);
 
-    this.group.add(new Mesh(spineGeometry(size), paint({ map: textures.spine, side: DoubleSide })));
+    this.group.add(new Mesh(spineGeometry(size), this.spine));
+  }
+
+  setColor([r, g, b]: Rgb): void {
+    this.edge.color.setRGB(r / 255, g / 255, b / 255, SRGBColorSpace);
+  }
+
+  setSpine(texture: Texture): void {
+    replace(this.spine, texture);
   }
 
   setFront(texture: Texture): void {
