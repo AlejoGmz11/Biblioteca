@@ -3,7 +3,9 @@ package com.mylibrary.dto.session;
 import com.mylibrary.domain.ReadingStatus;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 
@@ -18,7 +20,8 @@ public record ReadingSessionUpdateRequest(
 
         LocalDate endDate,
 
-        @DecimalMin(value = "0.5", message = "La valoración mínima es media estrella")
+        /** 0 quita la valoración. */
+        @DecimalMin(value = "0", message = "La valoración no puede ser negativa")
         @DecimalMax(value = "5.0", message = "La valoración máxima es 5")
         Double rating,
 
@@ -30,6 +33,20 @@ public record ReadingSessionUpdateRequest(
 
         /** Ubicación de lectura EPUB (CFI). */
         @Size(max = 1000)
-        String ebookLocation
+        String ebookLocation,
+
+        /**
+         * Milisegundos transcurridos desde que se leyó la posición enviada. Si llega
+         * con retraso y ya hay una más nueva, la posición se ignora. Sin este dato la
+         * posición se aplica siempre. Se manda la antigüedad y no la hora del cliente
+         * para no depender de su reloj.
+         */
+        @PositiveOrZero(message = "La antigüedad de la posición no puede ser negativa")
+        @Max(value = ReadingSessionUpdateRequest.MAX_POSITION_AGE_MS,
+                message = "La posición es demasiado antigua")
+        Long positionAgeMs
 ) {
+
+    /** Diez años: cota que evita desbordar el cálculo de fechas. */
+    static final long MAX_POSITION_AGE_MS = 315_360_000_000L;
 }

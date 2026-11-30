@@ -159,6 +159,16 @@ describe('BookDetailPage', () => {
       expect(text()).not.toContain('Actualizar página');
     });
 
+    it('sends 0 to remove the rating when the current value is picked again', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'FINISHED', rating: 4 }) }));
+
+      (fixture.componentInstance as any).updateRating(0);
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
+      expect(req.request.body).toEqual({ rating: 0 });
+      req.flush(envelope(mockSession({ status: 'FINISHED', rating: null })));
+    });
+
     it('shows how long it took to read a finished book', () => {
       loadBook(
         mockBook(1, 'Dune', {

@@ -13,7 +13,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -48,11 +50,8 @@ public class ReadingSessionService {
         if (request.notes() != null) {
             session.setNotes(request.notes());
         }
-        if (request.currentPage() != null) {
-            session.setCurrentPage(request.currentPage());
-        }
-        if (request.ebookLocation() != null) {
-            session.setEbookLocation(request.ebookLocation());
+        if (request.currentPage() != null || request.ebookLocation() != null) {
+            applyPosition(session, request);
         }
 
         if (request.status() != null && request.status() != previous) {
@@ -80,12 +79,43 @@ public class ReadingSessionService {
             session.setStartDate(null);
             session.setEndDate(null);
             session.setCurrentPage(null);
+            // Un avance anterior que llegue con retraso no debe recuperar la página borrada
+            session.setPositionUpdatedAt(now());
         }
     }
 
-    /** Redondea al paso de media estrella más cercano (p. ej. 4.3 → 4.5). */
-    private static double normalizeRating(double rating) {
-        return Math.round(rating * 2) / 2.0;
+    /**
+     * Guarda la posición salvo que sea más antigua que la ya guardada, como pasa
+     * al sincronizar lo leído sin conexión cuando luego se siguió en otro equipo.
+     */
+    private void applyPosition(ReadingSession session, ReadingSessionUpdateRequest request) {
+        Long age = request.positionAgeMs();
+        Instant readAt = age == null ? now() : now().minusMillis(age);
+        Instant stored = session.getPositionUpdatedAt();
+        if (age != null && stored != null && readAt.isBefore(stored)) {
+            return;
+        }
+        if (request.currentPage() != null) {
+            session.setCurrentPage(request.currentPage());
+        }
+        if (request.ebookLocation() != null) {
+            session.setEbookLocation(request.ebookLocation());
+        }
+        session.setPositionUpdatedAt(readAt);
+    }
+
+    /** Con milisegundos: es la precisión que entiende el navegador. */
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    /**
+     * Redondea al paso de media estrella más cercano (p. ej. 4.3 → 4.5). El 0
+     * significa «sin valoración».
+     */
+    private static Double normalizeRating(double rating) {
+        double rounded = Math.round(rating * 2) / 2.0;
+        return rounded == 0 ? null : rounded;
     }
 
     private ReadingSession findSession(Long userId, Long bookId) {

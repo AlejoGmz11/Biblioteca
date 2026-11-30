@@ -14,31 +14,24 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.test.web.servlet.ResultActions;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * End-to-end flow against a real PostgreSQL (Testcontainers): register, login,
+ * End-to-end flow against a real PostgreSQL (see {@link TestPostgres}): register, login,
  * create a book, move it through the reading lifecycle and check stats/export.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers(disabledWithoutDocker = true)
+@RequiresPostgres
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class MyLibraryIntegrationTest {
 
-    @Container
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
-
     @DynamicPropertySource
     static void dbProps(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
+        TestPostgres.register(registry, "library");
         // Effectively disable rate limiting for the test run
         registry.add("app.rate-limit.auth-requests-per-minute", () -> 10_000);
     }
@@ -119,6 +112,63 @@ class MyLibraryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("FINISHED"))
                 .andExpect(jsonPath("$.data.rating").value(4.5));
+    }
+
+    @Test
+    @Order(4)
+    void latePositionIsIgnoredAndRatingCanBeRemoved() throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/books")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Solaris","author":"Stanisław Lem","type":"PHYSICAL"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id = objectMapper.readTree(created.getResponse().getContentAsString())
+                .at("/data/id").asLong();
+
+        patchSession(id, """
+                {"currentPage":90,"rating":4}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.positionUpdatedAt").isNotEmpty());
+
+        // Leído hace una hora y sincronizado ahora: no pisa la página 90
+        patchSession(id, """
+                {"currentPage":12,"positionAgeMs":3600000}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentPage").value(90));
+
+        // La marca de tiempo sobrevive a la ida y vuelta por la base
+        mockMvc.perform(get("/api/books/{id}/session", id)
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(jsonPath("$.data.currentPage").value(90))
+                .andExpect(jsonPath("$.data.positionUpdatedAt").isNotEmpty());
+
+        patchSession(id, """
+                {"rating":0}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rating").doesNotExist());
+
+        patchSession(id, """
+                {"currentPage":1,"positionAgeMs":-5}
+                """)
+                .andExpect(status().isBadRequest());
+
+        // Se borra para no alterar los totales que comprueban los tests siguientes
+        mockMvc.perform(delete("/api/books/{id}", id)
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions patchSession(long id, String body) throws Exception {
+        return mockMvc.perform(patch("/api/books/{id}/session", id)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     @Test

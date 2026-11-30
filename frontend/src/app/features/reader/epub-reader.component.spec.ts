@@ -1,4 +1,27 @@
-import { extractWord } from './epub-reader.component';
+import { dropStaleLocations, extractWord, locationsCacheKey } from './epub-reader.component';
+
+describe('caché de localizaciones', () => {
+  afterEach(() => localStorage.clear());
+
+  it('changes the key when the file of a book is replaced', () => {
+    expect(locationsCacheKey('1', 100)).not.toBe(locationsCacheKey('1', 200));
+  });
+
+  it('drops older versions of that book only', () => {
+    const current = locationsCacheKey('1', 200);
+    localStorage.setItem('mylibrary-epub-locations-1', 'sin versión');
+    localStorage.setItem(locationsCacheKey('1', 100), 'anterior');
+    localStorage.setItem(current, 'actual');
+    localStorage.setItem(locationsCacheKey('12', 100), 'otro libro');
+
+    dropStaleLocations(localStorage, '1', current);
+
+    expect(localStorage.getItem('mylibrary-epub-locations-1')).toBeNull();
+    expect(localStorage.getItem(locationsCacheKey('1', 100))).toBeNull();
+    expect(localStorage.getItem(current)).toBe('actual');
+    expect(localStorage.getItem(locationsCacheKey('12', 100))).toBe('otro libro');
+  });
+});
 
 describe('extractWord', () => {
   it('trims the trailing space a double click selects on Windows', () => {

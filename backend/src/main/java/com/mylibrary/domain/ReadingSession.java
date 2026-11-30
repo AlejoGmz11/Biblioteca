@@ -3,6 +3,7 @@ package com.mylibrary.domain;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -50,6 +51,10 @@ public class ReadingSession {
     /** Ubicación de lectura en un EPUB (CFI de epub.js). */
     @Column(name = "ebook_location", length = 1000)
     private String ebookLocation;
+
+    /** Cuándo se leyó la posición guardada ({@code currentPage} / {@code ebookLocation}). */
+    @Column(name = "position_updated_at")
+    private Instant positionUpdatedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default

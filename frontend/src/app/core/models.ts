@@ -59,6 +59,8 @@ export interface ReadingSession {
   currentPage: number | null;
   /** Ubicación de lectura EPUB (CFI). */
   ebookLocation: string | null;
+  /** Cuándo se leyó la posición guardada; falta o es null en datos anteriores. */
+  positionUpdatedAt?: string | null;
   createdAt: string;
 }
 
@@ -121,6 +123,8 @@ export interface SessionPatch {
   notes?: string | null;
   currentPage?: number | null;
   ebookLocation?: string | null;
+  /** Antigüedad de la posición al enviarla: si llega tarde, no pisa una más nueva. */
+  positionAgeMs?: number;
 }
 
 export interface Stats {

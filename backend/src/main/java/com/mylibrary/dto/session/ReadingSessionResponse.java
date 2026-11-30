@@ -3,6 +3,7 @@ package com.mylibrary.dto.session;
 import com.mylibrary.domain.ReadingStatus;
 import lombok.Builder;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -17,6 +18,8 @@ public record ReadingSessionResponse(
         String notes,
         Integer currentPage,
         String ebookLocation,
+        /** Cuándo se leyó la posición guardada; null si es anterior a este dato. */
+        Instant positionUpdatedAt,
         LocalDateTime createdAt
 ) {
 }

@@ -8,23 +8,32 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
-import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
-import { Book, SessionPatch } from '../../core/models';
+import { Subject, debounceTime } from 'rxjs';
+import { Book } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
 import { EbookService } from '../../core/services/ebook.service';
 import { EbookCacheService } from '../../core/services/ebook-cache.service';
+import { ReadingPosition, ReadingSyncService, choosePosition } from '../../core/services/reading-sync.service';
 import { SeoService } from '../../core/services/seo.service';
 import { SessionTimeoutService } from '../../core/services/session-timeout.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { ToastService } from '../../core/services/toast.service';
+import { isUnreachable } from '../../core/utils/http-errors';
 import { IconComponent } from '../../shared/components/icon.component';
 import { DictionaryPanelComponent, DictionaryRequest } from './dictionary-panel.component';
 import { EpubReaderComponent, EpubTocItem, ReadingProgress } from './epub-reader.component';
 import { PdfChapter, PdfReaderComponent } from './pdf-reader.component';
+
+/** Espera sin pasar página antes de guardar la posición. */
+const SAVE_DEBOUNCE_MS = 1500;
+/** Cuánto se espera, al abrir, a que llegue al servidor lo leído sin conexión. */
+const FLUSH_WAIT_MS = 3000;
 
 /**
  * Lector a pantalla completa. Descarga el archivo (a través del interceptor
@@ -36,7 +45,10 @@ import { PdfChapter, PdfReaderComponent } from './pdf-reader.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, IconComponent, PdfReaderComponent, EpubReaderComponent, DictionaryPanelComponent],
   host: {
-    '(window:keydown)': 'onKeydown($event)'
+    '(window:keydown)': 'onKeydown($event)',
+    // Salir, cambiar de app o apagar la pantalla: guardar sin esperar la pausa
+    '(window:pagehide)': 'flush()',
+    '(document:visibilitychange)': 'onVisibilityChange()'
   },
   template: `
     <!-- "Página sobre mesa": fondo suave, página con borde fino y controles sin recuadro -->
@@ -299,6 +311,7 @@ export class ReaderPage {
   private readonly toast = inject(ToastService);
   private readonly seo = inject(SeoService);
   private readonly sessionTimeout = inject(SessionTimeoutService);
+  private readonly sync = inject(ReadingSyncService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly theme = inject(ThemeService);
@@ -369,29 +382,35 @@ export class ReaderPage {
   });
 
   /** Guardado de progreso con debounce para no saturar la API. */
-  private readonly progressUpdates = new Subject<SessionPatch>();
-  private lastSaved: SessionPatch | null = null;
-  /** Abierto desde la copia local sin API: no se sincroniza con el servidor. */
-  private offlineMode = false;
+  private readonly progressUpdates = new Subject<void>();
+  /** Última posición a la que se llegó leyendo; null mientras no haya movimiento. */
+  private latest: ReadingPosition | null = null;
+  private saved: ReadingPosition | null = null;
+  /** Página con la que se abrió el PDF: abrir un libro no es avanzar. */
+  private openedPage = 1;
+  private destroyed = false;
   protected readonly initialEpubLocation = signal<string | null>(null);
 
   constructor() {
     this.progressUpdates
-      .pipe(debounceTime(1500), distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)), takeUntilDestroyed())
-      .subscribe((patch) => this.persist(patch));
+      .pipe(debounceTime(SAVE_DEBOUNCE_MS), takeUntilDestroyed())
+      .subscribe(() => this.flush());
 
     // Página actual del PDF → sesión de lectura (con debounce)
     effect(() => {
       const page = this.page();
       if (this.isPdf() && this.totalPages() > 0) {
-        this.progressUpdates.next({ currentPage: page });
+        untracked(() => this.onPdfPage(page));
       }
     });
 
     // Solo en navegador: descarga y visores dependen del DOM
-    afterNextRender(() => this.load());
+    afterNextRender(() => void this.load());
 
-    this.destroyRef.onDestroy(() => this.flush());
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.flush();
+    });
   }
 
   onKeydown(event: KeyboardEvent): void {
@@ -499,7 +518,7 @@ export class ReaderPage {
   onLocation(cfi: string): void {
     // Pasar página dentro del iframe del libro también es usar la app
     this.sessionTimeout.markActivity();
-    this.progressUpdates.next({ ebookLocation: cfi });
+    this.track({ ebookLocation: cfi });
   }
 
   goToChapter(item: EpubTocItem): void {
@@ -525,8 +544,11 @@ export class ReaderPage {
 
   // --- carga y progreso ---
 
-  private load(): void {
+  private async load(): Promise<void> {
     const bookId = Number(this.id());
+    // Primero lo que quedó pendiente, para que el servidor conteste con la posición al día
+    await Promise.race([this.sync.flush(), new Promise((resolve) => setTimeout(resolve, FLUSH_WAIT_MS))]);
+    if (this.destroyed) return; // salió del lector mientras se esperaba
     this.bookService.get(bookId).subscribe({
       next: (book) => {
         this.book.set(book);
@@ -538,8 +560,14 @@ export class ReaderPage {
         this.restorePosition(book);
         void this.openFile(book);
       },
-      // Sin conexión: si el libro está guardado en el dispositivo, se abre igualmente
-      error: () => void this.openFromCacheOnly(bookId)
+      error: (error: HttpErrorResponse) => {
+        if (isUnreachable(error)) {
+          // Sin conexión: si el libro está guardado en el dispositivo, se abre igualmente
+          void this.openFromCacheOnly(bookId);
+        } else {
+          this.error.set(error.status === 404 ? 'No encontramos este libro' : 'No se pudo cargar el libro');
+        }
+      }
     });
   }
 
@@ -563,7 +591,6 @@ export class ReaderPage {
       this.error.set('No se pudo cargar el libro. Si estás sin conexión, solo puedes leer los guardados en el dispositivo');
       return;
     }
-    this.offlineMode = true;
     const book: Book = {
       id: cached.bookId,
       title: cached.title,
@@ -580,56 +607,45 @@ export class ReaderPage {
     this.data.set(await cached.blob.arrayBuffer());
   }
 
-  /** Posición de la sesión (servidor) o, si no hay, la última guardada en este dispositivo. */
+  /** La posición más reciente entre la del servidor y la de este dispositivo. */
   private restorePosition(book: Book): void {
-    const local = this.readLocalPosition(book.id);
+    const position = choosePosition(book.session, this.sync.localPosition(book.id));
     if (book.ebookFormat === 'PDF') {
-      const page = book.session?.currentPage ?? local?.page;
-      if (page) this.page.set(page);
+      this.openedPage = position.currentPage || 1;
+      this.page.set(this.openedPage);
     } else {
-      const cfi = book.session?.ebookLocation ?? local?.cfi ?? null;
-      this.initialEpubLocation.set(cfi);
+      this.initialEpubLocation.set(position.ebookLocation ?? null);
     }
   }
 
-  private readLocalPosition(bookId: number): { page?: number; cfi?: string } | null {
-    try {
-      const raw = localStorage.getItem(`mylibrary-reader-pos-${bookId}`);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+  private onPdfPage(page: number): void {
+    // Mientras siga en la página con la que se abrió no hay nada que guardar: si se
+    // guardara, podría pisar un avance más nuevo hecho en otro dispositivo
+    if (this.latest === null && page === this.openedPage) return;
+    this.track({ currentPage: page });
   }
 
-  private writeLocalPosition(bookId: number, position: { page?: number; cfi?: string }): void {
-    try {
-      localStorage.setItem(`mylibrary-reader-pos-${bookId}`, JSON.stringify(position));
-    } catch {
-      /* sin almacenamiento local: no pasa nada */
-    }
+  private track(position: ReadingPosition): void {
+    this.latest = position;
+    this.progressUpdates.next();
   }
 
-  private persist(patch: SessionPatch): void {
+  protected onVisibilityChange(): void {
+    if (document.visibilityState === 'hidden') this.flush();
+  }
+
+  /** Guarda ya la última posición: tras la pausa, al salir o al ocultar la pestaña. */
+  protected flush(): void {
     const current = this.book();
-    if (!current) return;
-    this.lastSaved = patch;
-    // Copia local siempre: permite reanudar aunque no haya conexión
-    this.writeLocalPosition(current.id, { page: patch.currentPage ?? undefined, cfi: patch.ebookLocation ?? undefined });
-    if (this.offlineMode) return;
-    this.bookService.updateSession(current.id, patch).subscribe({
-      error: () => {
-        /* El progreso se reintenta en el siguiente cambio; no molestar al lector */
-      }
-    });
+    const position = this.latest;
+    if (!current || !position || this.isSaved(position)) return;
+    this.saved = position;
+    void this.sync.save(current.id, position);
   }
 
-  /** Último guardado al salir del lector (sin esperar al debounce). */
-  private flush(): void {
-    const current = this.book();
-    if (!current || !this.isPdf()) return;
-    const patch: SessionPatch = { currentPage: this.page() };
-    if (JSON.stringify(patch) !== JSON.stringify(this.lastSaved)) {
-      this.persist(patch);
-    }
+  private isSaved(position: ReadingPosition): boolean {
+    return (
+      this.saved?.currentPage === position.currentPage && this.saved?.ebookLocation === position.ebookLocation
+    );
   }
 }

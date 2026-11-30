@@ -855,7 +855,8 @@ export class BookDetailPage {
   }
 
   updateRating(rating: number): void {
-    this.patchSession({ rating: rating || null });
+    // El 0 (repetir la valoración actual) la quita; null no cambiaría nada
+    this.patchSession({ rating });
   }
 
   updateCurrentPage(event: Event): void {

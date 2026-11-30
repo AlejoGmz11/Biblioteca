@@ -66,7 +66,16 @@ cd backend && mvn test          # mvn verify aplica el umbral de cobertura JaCoC
 cd frontend && npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
-Los tests de integración (`@Testcontainers(disabledWithoutDocker = true)`) se omiten automáticamente si Docker no está disponible.
+Los tests de integración usan Testcontainers y se omiten automáticamente si Docker no está disponible.
+Los que solo necesitan PostgreSQL pueden usar en su lugar una base externa **desechable**, cuyo nombre
+tiene que terminar en `_test` (los de ebooks siguen necesitando Testcontainers):
+
+```bash
+docker run --rm -d --name mylibrary-it -p 55432:5432 \
+  -e POSTGRES_USER=mylibrary -e POSTGRES_PASSWORD=mylibrary -e POSTGRES_DB=mylibrary_test postgres:16-alpine
+IT_DB_URL=jdbc:postgresql://localhost:55432/mylibrary_test mvn test   # IT_DB_USER / IT_DB_PASSWORD opcionales
+docker stop mylibrary-it
+```
 
 ## API REST
 
@@ -83,7 +92,7 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | POST / GET / PUT / DELETE | `/api/books[/{id}]` | CRUD de libros |
 | GET | `/api/books/shelf` | Todos los libros terminados, sin paginar, para la biblioteca 3D (`/shelf` en el frontend; la sala se genera con los scripts de `tools/blender/`) |
 | GET | `/api/books/{id}/cover` | Portada del libro (subida o externa) servida por la API. Las externas se descargan con protección SSRF: solo http/https estándar hacia direcciones públicas, imágenes de hasta 5 MB |
-| GET / PATCH | `/api/books/{id}/session` | Sesión de lectura (estado, fechas, rating 0.5–5 en pasos de media estrella, notas, página actual) |
+| GET / PATCH | `/api/books/{id}/session` | Sesión de lectura (estado, fechas, rating 0.5–5 en pasos de media estrella —`0` lo quita—, notas, página actual o CFI). Con `positionAgeMs` (cuánto hace que se leyó la posición), un avance que llega tarde no pisa uno más nuevo |
 | GET / POST / PUT / DELETE | `/api/categories[/{id}]` | CRUD de categorías (las predefinidas no se pueden modificar/eliminar) |
 | GET | `/api/sagas` | Sagas del usuario con nº de libros; en libros, `saga` (nombre) y `sagaOrder` agrupan; filtro `?saga=<id\|none>` (`none` = autoconclusivos) |
 | GET | `/api/stats/dashboard` | Total de libros, por estado, páginas leídas, libros/mes, media de días por libro |
@@ -98,7 +107,7 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | GET | `/api/books/{id}/ebook/download` | Descarga del original (`Content-Disposition: attachment`) |
 | DELETE | `/api/books/{id}/ebook` | Quitar el archivo (el libro se conserva) |
 
-Los endpoints de `/api/auth/*` tienen rate limiting (10 peticiones/minuto por IP). El resto requiere `Authorization: Bearer <accessToken>` (rol `USER`). Tokens: access 15 min, refresh 30 min. La sesión se cierra tras 30 minutos de inactividad (auto-logout en el frontend + caducidad del refresh token en el backend).
+Los endpoints de `/api/auth/*` tienen rate limiting (10 peticiones/minuto por IP). El resto requiere `Authorization: Bearer <accessToken>` (rol `USER`). Tokens: access 24 h, refresh 7 días. La sesión se cierra tras 7 días de inactividad (auto-logout en el frontend + caducidad del refresh token en el backend).
 
 ## Arquitectura y patrones (backend)
 
@@ -125,7 +134,7 @@ SOLID: inyección por constructor en todo el proyecto, interfaces segregadas (`I
 - **Accesibilidad (WCAG AA):** skip link, roles ARIA, `aria-live`, `aria-expanded`, `aria-invalid`/`aria-errormessage` en formularios, foco gestionado en diálogos, navegación completa por teclado, tamaños en `rem`, contraste válido también en modo oscuro.
 - **Modo oscuro** persistente en `localStorage` (clase `.dark` + Tailwind `darkMode: 'class'`), aplicado antes del primer paint.
 - **Ebooks:** subida con drag & drop y barra de progreso, "importar desde archivo" en el alta de libros, y **lector integrado** en `/books/:id/read`: PDF con `pdfjs-dist` (modo página o scroll continuo, zoom, gestos táctiles) y EPUB con `epubjs` (índice, tamaño de letra, tema claro/oscuro). El progreso se sincroniza con la sesión de lectura (página actual / CFI) y se reanuda al reabrir.
-- **PWA:** instalable (`manifest.webmanifest` + iconos), app shell y catálogo cacheados por el service worker de Angular (solo en build de producción), y **lectura sin conexión**: "Guardar para leer sin conexión" guarda el archivo en IndexedDB y el lector lo abre aunque la API no responda.
+- **PWA:** instalable (`manifest.webmanifest` + iconos), app shell y catálogo cacheados por el service worker de Angular (solo en build de producción; esas respuestas se borran al cerrar sesión), y **lectura sin conexión**: "Guardar para leer sin conexión" guarda el archivo en IndexedDB, visible solo para esa cuenta, y el lector lo abre si el servidor no responde. El avance queda en una cola local y se envía al volver la conexión; entre dispositivos gana la posición leída más recientemente.
 - Componentes compartidos: Navbar, BookCard, BookTable, StarRating, ImageUploader (drag & drop), SearchBar (debounce 300 ms), FilterPanel, StatCard, ConfirmDialog, ToastNotification, DarkModeToggle, Pagination.
 
 ## Estructura
