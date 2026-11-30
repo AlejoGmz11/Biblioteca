@@ -132,7 +132,7 @@ export class EpubReaderComponent {
   /** Tamaño de fuente en porcentaje (100 = el del libro). */
   readonly fontSize = input(100);
 
-  /** CFI al que se llegó leyendo. No se emite al abrir ni al volver a maquetar sin haberse movido. */
+  /** CFI al que se llegó leyendo. No se emite al abrir ni al volver a maquetar (otra letra u otro tamaño). */
   readonly locationChange = output<string>();
   readonly chapterChange = output<string | null>();
   readonly tocLoaded = output<EpubTocItem[]>();
@@ -153,7 +153,11 @@ export class EpubReaderComponent {
   private toc: EpubTocItem[] = [];
   private locationsReady = false;
   private lastLocation: EpubLocation | null = null;
-  /** Pasó página, abrió un capítulo o siguió un enlace desde que se abrió el libro. */
+  /**
+   * Pasó página, abrió un capítulo o siguió un enlace desde la última maquetación.
+   * Recolocar el libro no es avanzar: si se informara, se guardaría como una lectura
+   * nueva y podría pisar un avance posterior hecho en otro dispositivo.
+   */
   private userMoved = false;
   private touchStartX = 0;
   private resizeObserver: ResizeObserver | null = null;
@@ -241,6 +245,7 @@ export class EpubReaderComponent {
     if (!rendition || size === this.appliedFontSize) return;
     const firstTime = this.appliedFontSize === null;
     this.appliedFontSize = size;
+    this.userMoved = false;
     rendition.themes.fontSize(`${size}%`);
     const cfi = this.lastLocation?.start.cfi;
     if (firstTime || !cfi) return;
@@ -350,6 +355,8 @@ export class EpubReaderComponent {
           this.emitProgress(location);
         });
       });
+      // Cambió el tamaño del visor o de la ventana: epub.js avisa antes de recolocar
+      this.rendition.on('resized', () => (this.userMoved = false));
       // Los enlaces dentro del libro (notas, referencias) también son moverse
       this.rendition.hooks.content.register((contents: { on(event: string, done: () => void): void }) =>
         contents.on('linkClicked', () => (this.userMoved = true))
