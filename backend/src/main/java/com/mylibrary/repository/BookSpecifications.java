@@ -6,9 +6,14 @@ import com.mylibrary.domain.ReadingSession;
 import com.mylibrary.domain.ReadingStatus;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
-/** Composable filters for the book listing endpoint. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** Composable filters and ordering for the book listing endpoint. */
 public final class BookSpecifications {
 
     private BookSpecifications() {
@@ -19,10 +24,7 @@ public final class BookSpecifications {
     }
 
     public static Specification<Book> hasStatus(ReadingStatus status) {
-        return (root, query, cb) -> {
-            Join<Book, ReadingSession> session = root.join("session", JoinType.LEFT);
-            return cb.equal(session.get("status"), status);
-        };
+        return (root, query, cb) -> cb.equal(sessionJoin(root).get("status"), status);
     }
 
     /**
@@ -31,7 +33,7 @@ public final class BookSpecifications {
      */
     public static Specification<Book> hasRating(int stars) {
         return (root, query, cb) -> {
-            Join<Book, ReadingSession> session = root.join("session", JoinType.INNER);
+            Join<Book, ReadingSession> session = sessionJoin(root);
             return cb.and(
                     cb.equal(session.get("status"), ReadingStatus.FINISHED),
                     cb.greaterThanOrEqualTo(session.get("rating"), stars - 0.5),
@@ -40,10 +42,9 @@ public final class BookSpecifications {
     }
 
     public static Specification<Book> hasCategory(Long categoryId) {
-        return (root, query, cb) -> {
-            query.distinct(true);
-            return cb.equal(root.join("categories").get("id"), categoryId);
-        };
+        // Sin distinct: cada libro tiene una categoría una sola vez, así que no duplica
+        // filas. Con distinct, Postgres no deja ordenar por los datos de la sesión.
+        return (root, query, cb) -> cb.equal(root.join("categories").get("id"), categoryId);
     }
 
     public static Specification<Book> hasType(BookType type) {
@@ -70,5 +71,41 @@ public final class BookSpecifications {
                 cb.like(cb.lower(root.get("title")), like),
                 cb.like(cb.lower(root.get("author")), like),
                 cb.like(cb.lower(cb.coalesce(root.get("isbn"), "")), like));
+    }
+
+    /**
+     * Ordena el listado. Los libros sin el dato van al final en los dos sentidos y el id
+     * desempata, para que la paginación no repita ni salte libros. La consulta que cuenta
+     * los resultados no se ordena. Requiere pedir la página sin {@code Sort}, que si no
+     * reemplazaría este orden.
+     */
+    public static Specification<Book> orderedBy(List<BookOrder> orders) {
+        return (root, query, cb) -> {
+            if (Long.class != query.getResultType() && long.class != query.getResultType()) {
+                List<Order> clauses = new ArrayList<>();
+                for (BookOrder order : orders) {
+                    // Primero los que tienen dato: al descender, Postgres pondría los NULL arriba
+                    clauses.add(cb.asc(cb.<Integer>selectCase()
+                            .when(cb.isNull(order.field().value(root, cb)), 1)
+                            .otherwise(0)));
+                    clauses.add(order.ascending()
+                            ? cb.asc(order.field().value(root, cb))
+                            : cb.desc(order.field().value(root, cb)));
+                }
+                clauses.add(cb.desc(root.get("id")));
+                query.orderBy(clauses);
+            }
+            return cb.conjunction();
+        };
+    }
+
+    /** El join con la sesión de lectura: uno por consulta, compartido por filtros y orden. */
+    @SuppressWarnings("unchecked")
+    static Join<Book, ReadingSession> sessionJoin(Root<Book> root) {
+        return root.getJoins().stream()
+                .filter(join -> "session".equals(join.getAttribute().getName()))
+                .map(join -> (Join<Book, ReadingSession>) join)
+                .findFirst()
+                .orElseGet(() -> root.join("session", JoinType.LEFT));
     }
 }

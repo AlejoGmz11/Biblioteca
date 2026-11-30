@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Book } from '../../core/models';
+import { Book, BookSort, BookSortField } from '../../core/models';
 import { BookTypeLabelPipe } from '../pipes/book-type-label.pipe';
 import { ReadingStatusLabelPipe } from '../pipes/reading-status-label.pipe';
 import { IconComponent } from './icon.component';
@@ -15,8 +15,18 @@ import { IconComponent } from './icon.component';
         <caption class="sr-only">Listado de libros de tu biblioteca</caption>
         <thead class="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
           <tr>
-            <th scope="col" class="px-4 py-3">Título</th>
-            <th scope="col" class="px-4 py-3">Autor</th>
+            @for (column of sortableColumns; track column.field) {
+              <th scope="col" class="px-4 py-3" [attr.aria-sort]="ariaSort(column.field)">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 uppercase hover:text-primary-600 dark:hover:text-primary-400"
+                  (click)="sortRequest.emit(column.field)"
+                >
+                  {{ column.label }}
+                  <app-icon [name]="sortIcon(column.field)" [size]="12" [strokeWidth]="2.2" />
+                </button>
+              </th>
+            }
             <th scope="col" class="hidden px-4 py-3 md:table-cell">Categorías</th>
             <th scope="col" class="hidden px-4 py-3 sm:table-cell">Tipo</th>
             <th scope="col" class="px-4 py-3">Estado</th>
@@ -86,7 +96,28 @@ import { IconComponent } from './icon.component';
 })
 export class BookTableComponent {
   readonly books = input.required<Book[]>();
+  /** Orden vigente, para marcar su columna. */
+  readonly sort = input<BookSort | null>(null);
   readonly deleteRequest = output<Book>();
+  /** Pulsaron la cabecera de una columna. */
+  readonly sortRequest = output<BookSortField>();
+
+  protected readonly sortableColumns: readonly { field: BookSortField; label: string }[] = [
+    { field: 'title', label: 'Título' },
+    { field: 'author', label: 'Autor' }
+  ];
+
+  protected ariaSort(field: BookSortField): 'ascending' | 'descending' | null {
+    const sort = this.sort();
+    if (sort?.field !== field) return null;
+    return sort.direction === 'asc' ? 'ascending' : 'descending';
+  }
+
+  protected sortIcon(field: BookSortField): string {
+    const direction = this.ariaSort(field);
+    if (!direction) return 'chevron-up-down';
+    return direction === 'ascending' ? 'arrow-up' : 'arrow-down';
+  }
 
   categoryNames(book: Book): string {
     return book.categories.length ? book.categories.map((c) => c.name).join(', ') : '—';

@@ -1,7 +1,7 @@
 # Plan: orden, historial, sagas, ISBN y herramientas del lector
 
-Estado: **fase 0 implementada** (2026-11-30, rama `feat/fase-0-base`). Las fases 1 a 6 están
-pendientes.
+Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`).
+Las fases 2 a 6 están pendientes.
 Fecha del plan: 2026-11-30.
 
 Incluye las funcionalidades 1, 2, 3, 5, 6 y 7. Quedan fuera la importación CSV, el resumen anual,
@@ -47,8 +47,8 @@ Una rama y un PR por fase, siempre desde `origin/Develop`.
 | H9 | Las fechas usan el día del servidor, no el tuyo | `LocalDate.now()` | Leído | 2 |
 | H10 | La base de desarrollo ordena mal: `Oso, Zorro, ana, nube, Ángel, Ñandú`. Con la intercalación `es-x-icu` ordena bien | `postgres:16-alpine` | **Comprobado** con una consulta | 1 |
 | H11 | Spring Data JPA 3.4.5 lanza error si se pide "nulos al final" en consultas con `Specification` | jar instalado (`QueryUtils`) | **Comprobado** | 1 |
-| H12 | El filtro por categoría usa `distinct`; combinado con ordenar por rating o fecha de fin debería fallar en Postgres | `BookSpecifications.hasCategory` | Deducido, cubrir con test | 1 |
-| H13 | Un `sort` con un campo inexistente cae en el manejador genérico (500) | `GlobalExceptionHandler` | Deducido | 1 |
+| H12 | El filtro por categoría usa `distinct`; combinado con ordenar por rating o fecha de fin falla en Postgres | `BookSpecifications.hasCategory` | **Comprobado** (resuelto) | 1 |
+| H13 | Un `sort` con un campo inexistente cae en el manejador genérico (500) | `GlobalExceptionHandler` | **Comprobado** (resuelto) | 1 |
 | H14 | El README dice access 15 min, refresh 30 min e inactividad de 30 min; hoy son 24 h, 7 días y 7 días | `application.yml`, `environment.ts` | Leído | 0 |
 
 ## 3. Reglas para todas las fases
@@ -143,6 +143,22 @@ servidor; otra cuenta no puede abrir tus copias offline.
 ---
 
 ## Fase 1 — Ordenar el listado
+
+**Hecha el 2026-11-30.** Notas:
+
+- La valoración y la fecha de fin ordenan solo los libros terminados (un libro que se está
+  releyendo conserva datos que no se muestran).
+- Se aplicaron las decisiones recomendadas D2 y D3: autor tal como está escrito y sin ignorar
+  artículos.
+- La etiqueta "Ordenar por" se ve desde 1280 px; antes de eso solo la leen los lectores de pantalla.
+- Cambiar el orden mantiene los resultados en pantalla mientras carga (la cabecera no pierde el
+  foco) y cancela la petición anterior.
+- `V12` se probó sobre una copia restaurada de la base: mismas filas y textos.
+- Tests: frontend 171/171; backend 144, 0 fallos, 8 omitidos (ebooks). Probado en el panel del
+  navegador con datos de prueba, a 1024 y 1366 px y en ancho de móvil.
+- Visto y **no cambiado**: al volver desde una ficha, los filtros (salvo búsqueda y valoración que
+  llegan por URL) se pierden; el buscador de la barra superior no hace nada si ya estás en "Mis
+  libros".
 
 ### Backend
 

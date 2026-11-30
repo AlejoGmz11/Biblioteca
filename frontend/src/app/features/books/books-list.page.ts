@@ -7,15 +7,26 @@ import {
   inject,
   signal
 } from '@angular/core';
-import { RouterLink, ActivatedRoute } from '@angular/router';
+import { RouterLink, ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 import {
   Book,
   BookFilters,
+  BookSort,
+  BookSortField,
   Category,
   PageResponse,
   ReadingStatus,
   Saga
 } from '../../core/models';
+import {
+  BOOK_SORT_OPTIONS,
+  DEFAULT_BOOK_SORT,
+  formatSort,
+  parseSort,
+  sortByField,
+  toggleSort
+} from '../../core/utils/book-sort';
 import { BookService } from '../../core/services/book.service';
 import { CategoryService } from '../../core/services/category.service';
 import { SagaService } from '../../core/services/saga.service';
@@ -49,6 +60,8 @@ const GRID_MIN_COLUMNS = 2;
 const GRID_SSR_COLUMNS = 4;
 // Libros por página = columnas × filas, así cada página llena termina en una fila completa.
 const GRID_ROWS = 3;
+/** Último orden elegido en este navegador. */
+const SORT_STORAGE_KEY = 'mylibrary-books-sort';
 
 @Component({
   selector: 'app-books-list-page',
@@ -108,54 +121,76 @@ const GRID_ROWS = 3;
           }
         </div>
 
-        <!-- Spacer -->
-        <div class="flex-1 hidden sm:block"></div>
+        <!-- Orden, filtros y vista: bajan juntos a otra línea si no entran -->
+        <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
 
-        <!-- More filters toggle -->
-        <button
-          type="button"
-          class="filter-btn flex items-center gap-1.5"
-          [class.active]="showFilters()"
-          (click)="showFilters.set(!showFilters())"
-          [attr.aria-expanded]="showFilters()"
-          aria-controls="advanced-filters"
-        >
-          <app-icon name="bars-arrow-down" [size]="14" />
-          Filtros
-          @if (hasAdvancedFilters()) {
-            <span class="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full
-                         bg-primary-600 text-[0.65rem] font-bold text-white">
-              {{ advancedFilterCount() }}
-            </span>
-          }
-        </button>
+          <!-- Orden -->
+          <div class="flex items-center gap-1">
+            <label for="book-sort" class="sr-only text-sm text-slate-500 xl:not-sr-only xl:mr-1 dark:text-slate-400">
+              Ordenar por
+            </label>
+            <select id="book-sort" class="filter-btn cursor-pointer" (change)="onSortField($event)">
+              @for (option of SORT_OPTIONS; track option.field) {
+                <option [value]="option.field" [selected]="sort().field === option.field">{{ option.label }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              class="filter-btn !px-2.5"
+              (click)="toggleDirection()"
+              [attr.aria-label]="directionLabel()"
+              [title]="directionLabel()"
+            >
+              <app-icon [name]="sort().direction === 'asc' ? 'arrow-up' : 'arrow-down'" [size]="14" />
+            </button>
+          </div>
 
-        <!-- View toggle -->
-        <div
-          class="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"
-          role="group"
-          aria-label="Modo de vista"
-        >
+          <!-- More filters toggle -->
           <button
             type="button"
-            class="px-3 py-1.5 text-sm transition-colors"
-            [class.bg-primary-600]="view() === 'cards'"
-            [class.text-white]="view() === 'cards'"
-            [class.text-slate-500]="view() !== 'cards'"
-            [attr.aria-pressed]="view() === 'cards'"
-            (click)="view.set('cards')"
-            aria-label="Vista tarjetas"
-          ><app-icon name="view-columns" [size]="16" /></button>
-          <button
-            type="button"
-            class="px-3 py-1.5 text-sm transition-colors"
-            [class.bg-primary-600]="view() === 'table'"
-            [class.text-white]="view() === 'table'"
-            [class.text-slate-500]="view() !== 'table'"
-            [attr.aria-pressed]="view() === 'table'"
-            (click)="view.set('table')"
-            aria-label="Vista tabla"
-          ><app-icon name="list" [size]="16" /></button>
+            class="filter-btn flex items-center gap-1.5"
+            [class.active]="showFilters()"
+            (click)="showFilters.set(!showFilters())"
+            [attr.aria-expanded]="showFilters()"
+            aria-controls="advanced-filters"
+          >
+            <app-icon name="bars-arrow-down" [size]="14" />
+            Filtros
+            @if (hasAdvancedFilters()) {
+              <span class="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full
+                           bg-primary-600 text-[0.65rem] font-bold text-white">
+                {{ advancedFilterCount() }}
+              </span>
+            }
+          </button>
+
+          <!-- View toggle -->
+          <div
+            class="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"
+            role="group"
+            aria-label="Modo de vista"
+          >
+            <button
+              type="button"
+              class="px-3 py-1.5 text-sm transition-colors"
+              [class.bg-primary-600]="view() === 'cards'"
+              [class.text-white]="view() === 'cards'"
+              [class.text-slate-500]="view() !== 'cards'"
+              [attr.aria-pressed]="view() === 'cards'"
+              (click)="view.set('cards')"
+              aria-label="Vista tarjetas"
+            ><app-icon name="view-columns" [size]="16" /></button>
+            <button
+              type="button"
+              class="px-3 py-1.5 text-sm transition-colors"
+              [class.bg-primary-600]="view() === 'table'"
+              [class.text-white]="view() === 'table'"
+              [class.text-slate-500]="view() !== 'table'"
+              [attr.aria-pressed]="view() === 'table'"
+              (click)="view.set('table')"
+              aria-label="Vista tabla"
+            ><app-icon name="list" [size]="16" /></button>
+          </div>
         </div>
       </div>
 
@@ -198,7 +233,12 @@ const GRID_ROWS = 3;
               }
             </ul>
           } @else {
-            <app-book-table [books]="result.content" (deleteRequest)="toDelete.set($event)" />
+            <app-book-table
+              [books]="result.content"
+              [sort]="sort()"
+              (sortRequest)="onColumnSort($event)"
+              (deleteRequest)="toDelete.set($event)"
+            />
           }
 
           <div class="mt-6">
@@ -260,8 +300,20 @@ export class BooksListPage {
   private readonly toast = inject(ToastService);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly STATUS_CHIPS = STATUS_CHIPS;
+  protected readonly SORT_OPTIONS = BOOK_SORT_OPTIONS;
+
+  protected readonly sort = signal<BookSort>(DEFAULT_BOOK_SORT);
+  protected readonly directionLabel = computed(() =>
+    this.sort().direction === 'asc'
+      ? 'Orden ascendente. Cambiar a descendente'
+      : 'Orden descendente. Cambiar a ascendente'
+  );
+  /** Petición del listado en curso: la siguiente la cancela. */
+  private request: Subscription | null = null;
 
   private readonly gridColumns = signal(GRID_SSR_COLUMNS);
   private readonly pageSize = computed(() => this.gridColumns() * GRID_ROWS);
@@ -300,7 +352,10 @@ export class BooksListPage {
     this.categoryService.list().subscribe((categories) => this.categories.set(categories));
     this.sagaService.list().subscribe((sagas) => this.sagas.set(sagas));
 
-    const queryParams = inject(ActivatedRoute).snapshot.queryParamMap;
+    const queryParams = this.route.snapshot.queryParamMap;
+    // La URL manda (volver desde un libro); si no trae orden, el último elegido
+    this.sort.set(parseSort(queryParams.get('sort')) ?? parseSort(this.storedSort()) ?? DEFAULT_BOOK_SORT);
+    this.filters = { ...this.filters, sort: this.sort() };
     const searchParam = queryParams.get('search');
     if (searchParam) {
       this.initialSearch = searchParam;
@@ -337,6 +392,49 @@ export class BooksListPage {
   onPage(page: number): void {
     this.filters = { ...this.filters, page };
     this.load();
+  }
+
+  protected onSortField(event: Event): void {
+    this.applySort(sortByField((event.target as HTMLSelectElement).value as BookSortField));
+  }
+
+  protected toggleDirection(): void {
+    this.applySort(toggleSort(this.sort(), this.sort().field));
+  }
+
+  protected onColumnSort(field: BookSortField): void {
+    this.applySort(toggleSort(this.sort(), field));
+  }
+
+  private applySort(sort: BookSort): void {
+    this.sort.set(sort);
+    this.filters = { ...this.filters, sort, page: 0 };
+    this.storeSort(sort);
+    // En la URL, para que «volver» desde un libro conserve el orden
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { sort: formatSort(sort) },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+    // Sin esqueleto: la tabla sigue en pantalla y el foco no salta de la cabecera pulsada
+    this.load({ keepResults: true });
+  }
+
+  private storedSort(): string | null {
+    try {
+      return this.document.defaultView?.localStorage.getItem(SORT_STORAGE_KEY) ?? null;
+    } catch {
+      return null; // sin almacenamiento (SSR, modo privado)
+    }
+  }
+
+  private storeSort(sort: BookSort): void {
+    try {
+      this.document.defaultView?.localStorage.setItem(SORT_STORAGE_KEY, formatSort(sort));
+    } catch {
+      /* sin almacenamiento: el orden dura mientras esté la URL */
+    }
   }
 
   confirmDelete(): void {
@@ -394,10 +492,12 @@ export class BooksListPage {
     this.load();
   }
 
-  private load(): void {
-    this.page.set(null);
+  private load({ keepResults = false } = {}): void {
+    if (!keepResults) this.page.set(null);
     this.loadError.set(false);
-    this.bookService.list({ ...this.filters, size: this.pageSize() }).subscribe({
+    // Una respuesta atrasada no debe pisar a la última petición
+    this.request?.unsubscribe();
+    this.request = this.bookService.list({ ...this.filters, size: this.pageSize() }).subscribe({
       next: (page) => this.page.set(page),
       error: () => {
         this.page.set(null);
