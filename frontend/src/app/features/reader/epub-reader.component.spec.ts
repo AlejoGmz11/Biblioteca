@@ -1,4 +1,140 @@
-import { extractWord } from './epub-reader.component';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import JSZip from 'jszip';
+import { EpubReaderComponent, dropStaleLocations, extractWord, locationsCacheKey } from './epub-reader.component';
+
+/** EPUB mínimo con texto para varias pantallas (jszip viene con epub.js). */
+function sampleEpub(): Promise<ArrayBuffer> {
+  const xhtml = (body: string) =>
+    '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" ' +
+    `xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Prueba</title></head><body>${body}</body></html>`;
+  const paragraphs = Array.from(
+    { length: 80 },
+    (_, i) => `<p>Párrafo ${i + 1}. La biblioteca guardaba silencio mientras la tarde avanzaba entre los estantes.</p>`
+  ).join('');
+
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+  zip.file(
+    'META-INF/container.xml',
+    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">' +
+      '<rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+  );
+  zip.file(
+    'content.opf',
+    '<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">' +
+      '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:prueba</dc:identifier>' +
+      '<dc:title>Prueba</dc:title><dc:language>es</dc:language></metadata><manifest>' +
+      '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' +
+      '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>' +
+      '<spine><itemref idref="c1"/></spine></package>'
+  );
+  zip.file('nav.xhtml', xhtml('<nav epub:type="toc"><ol><li><a href="c1.xhtml">Capítulo 1</a></li></ol></nav>'));
+  zip.file('c1.xhtml', xhtml(paragraphs));
+  return zip.generateAsync({ type: 'arraybuffer' });
+}
+
+/** Qué se informa como avance de lectura, con epub.js maquetando de verdad. */
+describe('EpubReaderComponent — posiciones que informa', () => {
+  let fixture: ComponentFixture<EpubReaderComponent>;
+  let reported: string[];
+
+  /** Tiempo para que epub.js recoloque la página y avise. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
+
+  async function turnPage(): Promise<void> {
+    fixture.componentInstance.next();
+    await settle();
+  }
+
+  async function resizeViewer(width: number): Promise<void> {
+    (fixture.nativeElement as HTMLElement).style.width = `${width}px`;
+    await settle();
+  }
+
+  async function changeFontSize(size: number): Promise<void> {
+    fixture.componentRef.setInput('fontSize', size);
+    await settle();
+  }
+
+  beforeEach(async () => {
+    fixture = TestBed.createComponent(EpubReaderComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.width = '600px';
+    host.style.height = '600px';
+    reported = [];
+    fixture.componentInstance.locationChange.subscribe((cfi) => reported.push(cfi));
+    const loaded = new Promise<void>((resolve) => fixture.componentInstance.loaded.subscribe(() => resolve()));
+    fixture.componentRef.setInput('data', await sampleEpub());
+    fixture.autoDetectChanges();
+    await loaded;
+    await settle();
+  });
+
+  it('reports nothing when the book is opened or laid out again before reading', async () => {
+    await resizeViewer(420);
+    await changeFontSize(140);
+
+    expect(reported).toEqual([]);
+  });
+
+  it('reports the places the reader moves to', async () => {
+    await turnPage();
+
+    expect(reported.length).toBeGreaterThan(0);
+  });
+
+  it('reports nothing new when the viewer changes size after reading', async () => {
+    await turnPage();
+    const moves = reported.length;
+
+    await resizeViewer(420);
+
+    expect(reported.slice(moves)).toEqual([]);
+  });
+
+  it('reports nothing new when the font size changes after reading', async () => {
+    await turnPage();
+    const moves = reported.length;
+
+    await changeFontSize(140);
+
+    expect(reported.slice(moves)).toEqual([]);
+  });
+
+  it('reports again when the reader moves after a new layout', async () => {
+    await turnPage();
+    await resizeViewer(420);
+    await changeFontSize(140);
+    const moves = reported.length;
+
+    await turnPage();
+
+    expect(reported.length).toBeGreaterThan(moves);
+  });
+});
+
+describe('caché de localizaciones', () => {
+  afterEach(() => localStorage.clear());
+
+  it('changes the key when the file of a book is replaced', () => {
+    expect(locationsCacheKey('1', 100)).not.toBe(locationsCacheKey('1', 200));
+  });
+
+  it('drops older versions of that book only', () => {
+    const current = locationsCacheKey('1', 200);
+    localStorage.setItem('mylibrary-epub-locations-1', 'sin versión');
+    localStorage.setItem(locationsCacheKey('1', 100), 'anterior');
+    localStorage.setItem(current, 'actual');
+    localStorage.setItem(locationsCacheKey('12', 100), 'otro libro');
+
+    dropStaleLocations(localStorage, '1', current);
+
+    expect(localStorage.getItem('mylibrary-epub-locations-1')).toBeNull();
+    expect(localStorage.getItem(locationsCacheKey('1', 100))).toBeNull();
+    expect(localStorage.getItem(current)).toBe('actual');
+    expect(localStorage.getItem(locationsCacheKey('12', 100))).toBe('otro libro');
+  });
+});
 
 describe('extractWord', () => {
   it('trims the trailing space a double click selects on Windows', () => {

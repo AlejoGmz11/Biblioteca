@@ -4,6 +4,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { ReaderPage } from './reader.page';
 import { Book } from '../../core/models';
+import { EbookCacheService } from '../../core/services/ebook-cache.service';
+import { ReadingSyncService } from '../../core/services/reading-sync.service';
+import { environment } from '../../../environments/environment';
 
 function book(format: 'PDF' | 'EPUB'): Book {
   return {
@@ -62,6 +65,76 @@ describe('ReaderPage — pie de progreso', () => {
       expect(cmp.chapterLeftLabel()).toBe('Última página del capítulo');
       cmp.page.set(9);
       expect(cmp.chapterLeftLabel()).toBe('Queda 1 página en este capítulo');
+    });
+  });
+
+  describe('guardado del avance', () => {
+    let save: jasmine.Spy;
+
+    beforeEach(() => {
+      save = spyOn(TestBed.inject(ReadingSyncService), 'save').and.resolveTo();
+    });
+
+    it('does not save anything just by opening a book', () => {
+      cmp.book.set(book('PDF'));
+      cmp.openedPage = 4;
+
+      cmp.onPdfPage(4);
+      fixture.destroy();
+
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('saves each new position once, also when going back', () => {
+      cmp.book.set(book('PDF'));
+      cmp.openedPage = 4;
+
+      cmp.onPdfPage(5);
+      cmp.flush();
+      cmp.flush();
+      cmp.onPdfPage(4);
+      cmp.flush();
+
+      expect(save.calls.allArgs()).toEqual([
+        [1, { currentPage: 5 }],
+        [1, { currentPage: 4 }]
+      ]);
+    });
+
+    it('saves the EPUB location when leaving, without waiting for the pause', () => {
+      cmp.book.set(book('EPUB'));
+
+      cmp.onLocation('epubcfi(/6/4!/4/2)');
+      fixture.destroy();
+
+      expect(save).toHaveBeenCalledOnceWith(1, { ebookLocation: 'epubcfi(/6/4!/4/2)' });
+    });
+  });
+
+  describe('al abrir', () => {
+    let readCopy: jasmine.Spy;
+
+    async function openAndFailWith(status: number): Promise<void> {
+      spyOn(TestBed.inject(ReadingSyncService), 'flush').and.resolveTo();
+      readCopy = spyOn(TestBed.inject(EbookCacheService), 'get').and.resolveTo(null);
+      await cmp.load();
+      TestBed.inject(HttpTestingController)
+        .expectOne(`${environment.apiUrl}/books/1`)
+        .flush(null, { status, statusText: 'x' });
+      await Promise.resolve();
+    }
+
+    it('does not fall back to the saved copy when the book is not found', async () => {
+      await openAndFailWith(404);
+
+      expect(readCopy).not.toHaveBeenCalled();
+      expect(cmp.error()).toBe('No encontramos este libro');
+    });
+
+    it('looks for the saved copy when the server cannot be reached', async () => {
+      await openAndFailWith(504);
+
+      expect(readCopy).toHaveBeenCalledOnceWith(1);
     });
   });
 

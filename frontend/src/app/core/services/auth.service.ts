@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse, AuthResponse, User } from '../models';
+import { clearApiCache } from '../utils/api-cache';
 
 const ACCESS_KEY = 'mylibrary-access-token';
 const REFRESH_KEY = 'mylibrary-refresh-token';
@@ -58,9 +59,17 @@ export class AuthService {
       localStorage.removeItem(ACCESS_KEY);
       localStorage.removeItem(REFRESH_KEY);
       localStorage.removeItem(USER_KEY);
+      if ('caches' in window) {
+        void clearApiCache(window.caches).catch(() => {});
+      }
     }
     this.currentUser.set(null);
     void this.router.navigate(['/login']);
+  }
+
+  /** ¿Los tokens guardados son de esta cuenta? Otra pestaña puede haber cambiado de cuenta. */
+  isStoredSession(userId: number): boolean {
+    return !!this.accessToken && this.restoreUser()?.id === userId;
   }
 
   updateStoredUser(user: User): void {

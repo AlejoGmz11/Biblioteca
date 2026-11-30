@@ -38,6 +38,24 @@ export interface ReadingProgress {
 /** Cada cuántos caracteres se marca una localización; sirven para medir cuánto texto tiene cada sección. */
 const CHARS_PER_LOCATION = 1000;
 
+const LOCATIONS_PREFIX = 'mylibrary-epub-locations-';
+
+/** Clave de las localizaciones guardadas. El tamaño distingue un archivo reemplazado. */
+export function locationsCacheKey(bookKey: string, fileSize: number): string {
+  return `${LOCATIONS_PREFIX}${bookKey}-${fileSize}`;
+}
+
+/** Borra las localizaciones de versiones anteriores del archivo de un libro. */
+export function dropStaleLocations(storage: Storage, bookKey: string, current: string): void {
+  const unversioned = `${LOCATIONS_PREFIX}${bookKey}`;
+  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)!);
+  for (const key of keys) {
+    if (key !== current && (key === unversioned || key.startsWith(`${unversioned}-`))) {
+      storage.removeItem(key);
+    }
+  }
+}
+
 /** Papel y tinta del libro. Claro: crema (#fefae0) con el oliva oscuro del resto de la app. */
 const PAPER = {
   light: { paper: '#fefae0', text: '#2e3221', link: '#8a5a2b', selection: '#d4a373', selectionText: '#2e3221' },
@@ -114,6 +132,7 @@ export class EpubReaderComponent {
   /** Tamaño de fuente en porcentaje (100 = el del libro). */
   readonly fontSize = input(100);
 
+  /** CFI al que se llegó leyendo. No se emite al abrir ni al volver a maquetar (otra letra u otro tamaño). */
   readonly locationChange = output<string>();
   readonly chapterChange = output<string | null>();
   readonly tocLoaded = output<EpubTocItem[]>();
@@ -134,6 +153,12 @@ export class EpubReaderComponent {
   private toc: EpubTocItem[] = [];
   private locationsReady = false;
   private lastLocation: EpubLocation | null = null;
+  /**
+   * Pasó página, abrió un capítulo o siguió un enlace desde la última maquetación.
+   * Recolocar el libro no es avanzar: si se informara, se guardaría como una lectura
+   * nueva y podría pisar un avance posterior hecho en otro dispositivo.
+   */
+  private userMoved = false;
   private touchStartX = 0;
   private resizeObserver: ResizeObserver | null = null;
   private resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -163,10 +188,12 @@ export class EpubReaderComponent {
   }
 
   next(): void {
+    this.userMoved = true;
     void this.rendition?.next();
   }
 
   prev(): void {
+    this.userMoved = true;
     void this.rendition?.prev();
   }
 
@@ -218,6 +245,7 @@ export class EpubReaderComponent {
     if (!rendition || size === this.appliedFontSize) return;
     const firstTime = this.appliedFontSize === null;
     this.appliedFontSize = size;
+    this.userMoved = false;
     rendition.themes.fontSize(`${size}%`);
     const cfi = this.lastLocation?.start.cfi;
     if (firstTime || !cfi) return;
@@ -229,6 +257,7 @@ export class EpubReaderComponent {
   async goTo(href: string): Promise<boolean> {
     const rendition = this.rendition;
     if (!rendition) return false;
+    this.userMoved = true;
     const [path, fragment] = href.split('#');
     const section = this.findSection(path);
     try {
@@ -321,11 +350,17 @@ export class EpubReaderComponent {
       this.rendition.on('relocated', (location: EpubLocation) => {
         this.lastLocation = location;
         this.zone.run(() => {
-          this.locationChange.emit(location.start.cfi);
+          if (this.userMoved) this.locationChange.emit(location.start.cfi);
           this.chapterChange.emit(this.chapterFor(location.start.href));
           this.emitProgress(location);
         });
       });
+      // Cambió el tamaño del visor o de la ventana: epub.js avisa antes de recolocar
+      this.rendition.on('resized', () => (this.userMoved = false));
+      // Los enlaces dentro del libro (notas, referencias) también son moverse
+      this.rendition.hooks.content.register((contents: { on(event: string, done: () => void): void }) =>
+        contents.on('linkClicked', () => (this.userMoved = true))
+      );
       // Teclas dentro del iframe del libro
       this.rendition.on('keydown', (event: KeyboardEvent) => this.zone.run(() => this.onKey(event)));
       // Selección terminada (doble clic o pulsación larga): si es una palabra, a consultarla
@@ -370,8 +405,10 @@ export class EpubReaderComponent {
    */
   private async prepareLocations(): Promise<void> {
     if (!this.book) return;
-    const key = this.cacheKey() ? `mylibrary-epub-locations-${this.cacheKey()}` : null;
+    const bookKey = this.cacheKey();
+    const key = bookKey ? locationsCacheKey(bookKey, this.data().byteLength) : null;
     try {
+      if (bookKey && key) dropStaleLocations(localStorage, bookKey, key);
       const cached = key ? localStorage.getItem(key) : null;
       if (cached) {
         this.book.locations.load(cached);

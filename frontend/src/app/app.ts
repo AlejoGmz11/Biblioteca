@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
+import { ReadingSyncService } from './core/services/reading-sync.service';
 import { SessionTimeoutService } from './core/services/session-timeout.service';
 import { ThemeService } from './core/services/theme.service';
 import { NavbarComponent } from './shared/components/navbar.component';
@@ -43,5 +44,7 @@ export class App {
     inject(ThemeService);
     // Auto-logout por inactividad (environment.sessionTimeoutMinutes)
     inject(SessionTimeoutService);
+    // Envía el avance de lectura que quedó pendiente sin conexión
+    inject(ReadingSyncService);
   }
 }
