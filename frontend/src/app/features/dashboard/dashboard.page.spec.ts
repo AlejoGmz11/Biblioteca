@@ -63,6 +63,56 @@ describe('DashboardPage', () => {
     expect(cards.length).toBe(6);
   });
 
+  it('asks for the reading activity apart and shows the streak and the estimated finish', async () => {
+    const req = await renderAndGetRequest();
+    req.flush({
+      success: true,
+      message: 'OK',
+      data: { ...emptyStats, totalBooks: 1, activityDays: [{ date: '2026-11-30', count: 0 }] },
+      timestamp: ''
+    });
+    flushReadingBooks(['Dune']);
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiUrl}/stats/activity`)
+      .flush({
+        success: true,
+        message: 'OK',
+        data: {
+          since: '2026-11-01',
+          days: [{ date: '2026-11-30', pages: 34.4, read: true, finished: 0 }],
+          currentStreak: 3,
+          longestStreak: 8,
+          paces: [{ bookId: 1, estimatedFinish: '2026-12-20' }]
+        },
+        timestamp: ''
+      });
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('Racha actual: 3 días');
+    expect(text).toContain('A este ritmo lo terminás el');
+    expect(fixture.nativeElement.querySelector('[title*="34 páginas"]')).not.toBeNull();
+  });
+
+  it('keeps the panel working when the activity fails', async () => {
+    const req = await renderAndGetRequest();
+    req.flush({
+      success: true,
+      message: 'OK',
+      data: { ...emptyStats, totalBooks: 1, activityDays: [{ date: '2026-11-30', count: 1 }] },
+      timestamp: ''
+    });
+    flushReadingBooks();
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiUrl}/stats/activity`)
+      .flush('boom', { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('No se pudieron cargar las páginas');
+    expect(fixture.nativeElement.querySelector('[title*="1 libro terminado"]')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Total de libros');
+  });
+
   it('shows an error state instead of loading forever when the request fails', async () => {
     const req = await renderAndGetRequest();
     req.flush('boom', { status: 500, statusText: 'Server Error' });

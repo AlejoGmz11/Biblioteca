@@ -61,6 +61,10 @@ export interface ReadingSession {
   ebookLocation: string | null;
   /** Cuándo se leyó la posición guardada; falta o es null en datos anteriores. */
   positionUpdatedAt?: string | null;
+  /** Número de la lectura actual (1, 2…); falta en respuestas guardadas por versiones anteriores. */
+  readNumber?: number;
+  /** Avance de la lectura actual, de 0 a 1. */
+  progress?: number | null;
   createdAt: string;
 }
 
@@ -86,7 +90,7 @@ export interface Book {
   session: ReadingSession | null;
 }
 
-/** Libro terminado, con lo justo para dibujarlo en la biblioteca 3D. */
+/** Libro leído alguna vez, con lo justo para dibujarlo en la biblioteca 3D. */
 export interface ShelfBook {
   id: number;
   title: string;
@@ -125,6 +129,90 @@ export interface SessionPatch {
   ebookLocation?: string | null;
   /** Antigüedad de la posición al enviarla: si llega tarde, no pisa una más nueva. */
   positionAgeMs?: number;
+  /** Avance de 0 a 1; sin él se deduce de la página cuando el libro tiene páginas. */
+  progress?: number;
+  /** Lectura a la que pertenece la posición: la de una lectura ya cerrada se ignora. */
+  readNumber?: number;
+  /** Día local de este dispositivo, para fechas y avances. */
+  localDate?: string;
+  /** Avance cargado a mano: contarlo como leído (o corregir lo anotado ese día). */
+  countPages?: boolean;
+}
+
+/** Una lectura completada. La actual, si está terminada, no tiene id propio. */
+export interface Read {
+  id: number | null;
+  current: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  rating: number | null;
+  notes: string | null;
+}
+
+export interface BookHistory {
+  currentReadNumber: number;
+  /** De la más reciente a la más antigua. */
+  reads: Read[];
+}
+
+/** Lectura anterior que se carga o corrige a mano. */
+export interface ReadPayload {
+  startDate: string | null;
+  endDate: string;
+  rating: number | null;
+  notes: string | null;
+}
+
+export type ReadingEventSource = 'READER' | 'MANUAL';
+
+/** Un tramo leído que se envía al servidor; las posiciones van de 0 a 1. */
+export interface ReadingEventDraft {
+  /** Reenviarlo con el mismo identificador no lo duplica. */
+  clientId: string;
+  bookId: number;
+  readNumber?: number;
+  day: string;
+  from: number;
+  to: number;
+  source: ReadingEventSource;
+  /** Páginas del archivo, por si el libro no las tiene. */
+  sourcePages?: number;
+}
+
+export interface ReadingEvent {
+  id: number;
+  bookId: number;
+  readNumber: number;
+  day: string;
+  from: number;
+  to: number;
+  /** Páginas nuevas de esa lectura; null si no se sabe cuántas tiene el libro. */
+  pages: number | null;
+  source: ReadingEventSource;
+}
+
+export interface ReadingEventsResult {
+  accepted: string[];
+  rejected: { clientId: string | null; reason: string }[];
+}
+
+export interface ActivityDay {
+  date: string;
+  pages: number;
+  /** Hubo lectura ese día (aunque no se sepan las páginas). */
+  read: boolean;
+  /** Libros terminados ese día. */
+  finished: number;
+}
+
+export interface Activity {
+  /** Desde cuándo hay avances registrados. */
+  since: string | null;
+  /** Solo los días con algo, de los últimos 365. */
+  days: ActivityDay[];
+  currentStreak: number;
+  longestStreak: number;
+  paces: { bookId: number; estimatedFinish: string }[];
 }
 
 export interface Stats {

@@ -68,7 +68,7 @@ class BookSortingIntegrationTest {
         createBook("Ángel", "Ñata", 120, "[]",
                 """
                 {"status":"FINISHED","endDate":"2026-02-01"}""");
-        // Releyéndolo: conserva una valoración que no cuenta mientras no esté terminado
+        // En curso y sin lecturas completadas: su valoración todavía no cuenta
         createBook("nube", "Nadia", 300, "[]",
                 """
                 {"status":"READING","rating":4}""");

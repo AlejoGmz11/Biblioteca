@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
-import { ReadingSession } from '../models';
+import { ReadingEventDraft, ReadingSession } from '../models';
 import { EBOOK_STORE, OUTBOX_STORE, OfflineDbService } from './offline-db.service';
 import { PendingPosition, ReadingSyncService, choosePosition } from './reading-sync.service';
 
@@ -40,6 +40,19 @@ describe('choosePosition', () => {
   it('uses the device position when the book was opened without a session', () => {
     expect(choosePosition(null, { cfi: 'local', savedAt: 5 }).ebookLocation).toBe('local');
     expect(choosePosition(null, null)).toEqual({ currentPage: null, ebookLocation: null });
+  });
+
+  it('ignores what this device saved in a previous read', () => {
+    const local = { page: 20, read: 1, savedAt: at('2026-12-01T00:00:00Z') };
+
+    expect(choosePosition(session({ readNumber: 2 }), local).currentPage).toBeNull();
+    expect(choosePosition(session({ readNumber: 1 }), local).currentPage).toBe(20);
+  });
+
+  it('starts over a book moved back to pending after reading it here', () => {
+    const local = { page: 20, savedAt: at('2026-11-01T00:00:00Z') };
+
+    expect(choosePosition(session({ status: 'PENDING' }), local).currentPage).toBeNull();
   });
 });
 
@@ -156,6 +169,45 @@ describe('ReadingSyncService', () => {
     second.flush(ok(session({ currentPage: 11 })));
     await sync.flush();
 
+    expect(await pending()).toEqual([]);
+  });
+
+  const eventsUrl = `${environment.apiUrl}/reading-events`;
+  const stretch = (clientId: string): ReadingEventDraft => ({
+    clientId, bookId, day: '2026-12-01', from: 0, to: 0.1, source: 'READER'
+  });
+
+  it('sends the reading stretches in one batch and forgets the rejected ones', async () => {
+    await sync.recordReading([stretch('a'), stretch('b')]);
+
+    const request = await nextRequest(eventsUrl);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body.events).toEqual([stretch('a'), stretch('b')]);
+    request.flush(ok({ accepted: ['a'], rejected: [{ clientId: 'b', reason: 'Fecha no válida' }] }));
+    await sync.flush();
+
+    expect(await pending()).toEqual([]);
+  });
+
+  it('keeps the reading stretches without network', async () => {
+    await sync.recordReading([stretch('a')]);
+    (await nextRequest(eventsUrl)).error(new ProgressEvent('error'));
+
+    const retry = sync.flush();
+    const request = await nextRequest(eventsUrl);
+    expect(await pending()).toHaveSize(1);
+    request.flush(ok({ accepted: ['a'], rejected: [] }));
+    await retry;
+
+    expect(await pending()).toEqual([]);
+  });
+
+  it('does not take as its own the position of a book that was started again', async () => {
+    await sync.save(bookId, { currentPage: 90, readNumber: 1 });
+    (await nextRequest()).flush(ok(session({ readNumber: 2 })));
+    await sync.flush();
+
+    expect(sync.localPosition(bookId)).toEqual(jasmine.objectContaining({ page: 90, read: 1 }));
     expect(await pending()).toEqual([]);
   });
 

@@ -37,7 +37,7 @@ export class BookService {
       .pipe(map((res) => res.data));
   }
 
-  /** Todos los libros terminados, sin paginar. */
+  /** Todos los libros leídos alguna vez (terminados o en relectura), sin paginar. */
   shelf(): Observable<ShelfBook[]> {
     return this.http.get<ApiResponse<ShelfBook[]>>(`${this.base}/shelf`).pipe(map((res) => res.data));
   }

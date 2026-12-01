@@ -2,10 +2,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 import { ReaderPage } from './reader.page';
-import { Book } from '../../core/models';
+import { Book, ReadingSession, ReadingStatus } from '../../core/models';
+import { BookService } from '../../core/services/book.service';
 import { EbookCacheService } from '../../core/services/ebook-cache.service';
 import { ReadingSyncService } from '../../core/services/reading-sync.service';
+import { localDay } from '../../core/utils/local-date';
 import { environment } from '../../../environments/environment';
 
 function book(format: 'PDF' | 'EPUB'): Book {
@@ -135,6 +138,124 @@ describe('ReaderPage — pie de progreso', () => {
       await openAndFailWith(504);
 
       expect(readCopy).toHaveBeenCalledOnceWith(1);
+    });
+  });
+
+  describe('lectura', () => {
+    let time: number;
+    let record: jasmine.Spy;
+    let update: jasmine.Spy;
+
+    const session = (status: ReadingStatus): ReadingSession => ({
+      id: 1, bookId: 1, status, startDate: null, endDate: null, rating: null, notes: null,
+      currentPage: null, ebookLocation: null, readNumber: 1, createdAt: ''
+    });
+    const open = (status: ReadingStatus) => {
+      cmp.book.set({ ...book('PDF'), session: session(status) });
+      cmp.totalPages.set(10);
+    };
+
+    beforeEach(() => {
+      time = Date.now();
+      spyOn(Date, 'now').and.callFake(() => time);
+      record = spyOn(TestBed.inject(ReadingSyncService), 'recordReading').and.resolveTo();
+      update = spyOn(TestBed.inject(BookService), 'updateSession').and.callFake((_id, patch) =>
+        of(session(patch.status!))
+      );
+    });
+
+    it('queues what was read and moves a pending book to reading', () => {
+      open('PENDING');
+
+      cmp.onScreen({ from: 0, to: 0.1 }, false);
+      time += 6000;
+      cmp.onScreen({ from: 0.1, to: 0.2 }, false);
+      cmp.sendReading();
+
+      expect(update).toHaveBeenCalledOnceWith(1, { status: 'READING', localDate: localDay() });
+      expect(cmp.notice()).toBe('started');
+      expect(record).toHaveBeenCalledOnceWith([
+        jasmine.objectContaining({ bookId: 1, readNumber: 1, from: 0, to: 0.1, source: 'READER', sourcePages: 10 })
+      ]);
+    });
+
+    it('leaves a pending book alone when pages are just flipped', () => {
+      open('PENDING');
+
+      cmp.onScreen({ from: 0, to: 0.1 }, false);
+      time += 1000;
+      cmp.onScreen({ from: 0.1, to: 0.2 }, false);
+      cmp.sendReading();
+
+      expect(update).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it('also moves it to reading after a minute on the same page', () => {
+      open('PENDING');
+      cmp.onScreen({ from: 0, to: 0.1 }, false);
+      time += 60_000;
+
+      cmp.onReadingTick();
+
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not change a pending book just because it was left on its first page', () => {
+      open('PENDING');
+      cmp.onScreen({ from: 0, to: 0.1 }, false);
+      time += 6000;
+
+      fixture.destroy();
+
+      expect(update).not.toHaveBeenCalled();
+      expect(record).toHaveBeenCalledTimes(1);
+    });
+
+    it('can undo the move to reading', () => {
+      open('PENDING');
+      cmp.onScreen({ from: 0, to: 0.1 }, false);
+      time += 6000;
+      cmp.onScreen({ from: 0.1, to: 0.2 }, false);
+
+      cmp.undoStart();
+      time += 6000;
+      cmp.onReadingTick();
+
+      expect(update.calls.allArgs().map(([, patch]) => patch.status)).toEqual(['READING', 'PENDING']);
+      expect(cmp.notice()).toBeNull();
+    });
+
+    it('offers to mark the book as finished at the end, once', () => {
+      open('READING');
+
+      cmp.onScreen({ from: 0.9, to: 1 }, true);
+      expect(cmp.notice()).toBe('end');
+      cmp.markFinished();
+      cmp.onScreen({ from: 0.8, to: 0.9 }, false);
+      cmp.onScreen({ from: 0.9, to: 1 }, true);
+
+      expect(update).toHaveBeenCalledOnceWith(1, { status: 'FINISHED', localDate: localDay() });
+      expect(cmp.notice()).toBeNull();
+    });
+
+    it('does not offer it for a finished book', () => {
+      open('FINISHED');
+
+      cmp.onScreen({ from: 0.9, to: 1 }, true);
+
+      expect(cmp.notice()).toBeNull();
+    });
+
+    it('saves the progress and the read number with the position', () => {
+      const save = spyOn(TestBed.inject(ReadingSyncService), 'save').and.resolveTo();
+      open('READING');
+      cmp.page.set(5);
+
+      cmp.onPdfPage(5);
+      cmp.flush();
+
+      expect(save).toHaveBeenCalledOnceWith(1, { currentPage: 5, progress: 0.5, readNumber: 1 });
     });
   });
 

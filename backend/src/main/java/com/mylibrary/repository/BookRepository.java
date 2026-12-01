@@ -26,13 +26,17 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
 
     List<Book> findAllByUserIdOrderByCreatedAtDesc(Long userId);
 
-    /** Libros del usuario con una sesión en el estado dado, en una sola consulta. */
+    /**
+     * Libros del usuario con una sesión en el estado dado o con lecturas archivadas,
+     * en una sola consulta.
+     */
     @Query("""
             select distinct b from Book b
             join fetch b.session s
             left join fetch b.categories
             left join fetch b.saga
-            where b.user.id = :userId and s.status = :status
+            where b.user.id = :userId
+              and (s.status = :status or exists (select p.id from PastRead p where p.book = b))
             order by b.id
             """)
     List<Book> findShelfBooks(@Param("userId") Long userId, @Param("status") ReadingStatus status);

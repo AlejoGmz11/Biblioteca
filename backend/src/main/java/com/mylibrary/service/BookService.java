@@ -18,6 +18,7 @@ import com.mylibrary.repository.BookRepository;
 import com.mylibrary.repository.BookSortField;
 import com.mylibrary.repository.BookSpecifications;
 import com.mylibrary.repository.CategoryRepository;
+import com.mylibrary.repository.PastReadRepository;
 import com.mylibrary.repository.SagaRepository;
 import com.mylibrary.service.factory.BookFactory;
 import com.mylibrary.service.storage.EbookStorage;
@@ -31,8 +32,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -47,6 +51,7 @@ public class BookService {
     private final UserService userService;
     private final EntityManager entityManager;
     private final EbookStorage ebookStorage;
+    private final PastReadRepository pastReadRepository;
 
     @Transactional(readOnly = true)
     public PageResponse<BookResponse> list(Long userId,
@@ -102,12 +107,27 @@ public class BookService {
                 .toList();
     }
 
-    /** Todos los libros terminados, sin paginar, para la biblioteca 3D. */
+    /** Todos los libros leídos alguna vez, sin paginar, para la biblioteca 3D. */
     @Transactional(readOnly = true)
     public List<ShelfBookResponse> shelf(Long userId) {
+        Map<Long, LocalDate> pastReads = new HashMap<>();
+        pastReadRepository.findLastEndDates(userId)
+                .forEach(read -> pastReads.put(read.getBookId(), read.getEndDate()));
         return bookRepository.findShelfBooks(userId, ReadingStatus.FINISHED).stream()
-                .map(bookMapper::toShelf)
+                .map(book -> bookMapper.toShelf(book, lastFinished(book, pastReads.get(book.getId()))))
                 .toList();
+    }
+
+    /** La fecha más reciente entre la lectura actual, si está terminada, y la última archivada. */
+    private static LocalDate lastFinished(Book book, LocalDate lastPastRead) {
+        ReadingSession session = book.getSession();
+        LocalDate current = session != null && session.getStatus() == ReadingStatus.FINISHED
+                ? session.getEndDate()
+                : null;
+        if (current == null) {
+            return lastPastRead;
+        }
+        return lastPastRead == null || current.isAfter(lastPastRead) ? current : lastPastRead;
     }
 
     @Transactional(readOnly = true)

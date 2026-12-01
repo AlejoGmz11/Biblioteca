@@ -1,7 +1,7 @@
 # Plan: orden, historial, sagas, ISBN y herramientas del lector
 
-Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`).
-Las fases 2 a 6 están pendientes.
+Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`) y
+**fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`). Las fases 3 a 6 están pendientes.
 Fecha del plan: 2026-11-30.
 
 Incluye las funcionalidades 1, 2, 3, 5, 6 y 7. Quedan fuera la importación CSV, el resumen anual,
@@ -191,6 +191,30 @@ tests de integración pasan contra Postgres.
 ---
 
 ## Fase 2 — Historial de lectura y relecturas
+
+**Hecha el 2026-12-01** en `feat/fase-2-historial`. Diferencias con lo planeado y notas:
+
+- Las posiciones y fracciones se guardan como `DOUBLE PRECISION` en vez de `NUMERIC`, y
+  `reading_events` suma `source_pages` para recalcular las páginas al borrar un tramo.
+- Si corregís hacia atrás una página cargada a mano, solo se recorta lo anotado **a mano ese mismo
+  día**; lo del lector y otros días queda. «Fue un error» recorta igual lo sumado el día en que se
+  marcó terminado.
+- Un libro pendiente pasa a «Leyendo» solo mientras el lector sigue abierto: mirar la primera página
+  y salir no lo cambia (lo visto sí queda anotado).
+- La pregunta «¿cuenta como leído?» aparece en el primer avance a mano de **cada** lectura. Los libros
+  sin cantidad de páginas y los audiolibros avanzan por porcentaje.
+- Pasar a Pendiente descarta la lectura actual aunque esté terminada (pide confirmación); las
+  archivadas se conservan.
+- `V13` se probó sobre la copia previa a `V11` restaurada (148 libros): panel, orden y filtros
+  idénticos antes y después, sin historial inventado y con la versión anterior funcionando contra la
+  base migrada. En la biblioteca 3D y la exportación solo cambió el orden de las categorías (el código
+  no les da un orden fijo) y, en el CSV, un autor que empieza con `@` sale protegido.
+- Tests: frontend 199/199; backend 185, 0 fallos, 8 omitidos (ebooks). Prueba en navegador contra
+  servicios desechables: 19/19.
+- Visto y **no cambiado**: `SecurityIntegrationTest.authEndpointsAreRateLimited` falla si sus seis
+  peticiones caen en dos minutos distintos; las fechas de la app salen con el mes en inglés; sin
+  conexión, abrir una ficha no guardada dice «Libro no encontrado».
+- No se probó en un celular real.
 
 ### Modelo
 

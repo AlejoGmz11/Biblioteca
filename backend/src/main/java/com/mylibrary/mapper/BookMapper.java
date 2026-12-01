@@ -9,6 +9,8 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 
+import java.time.LocalDate;
+
 @Mapper(uses = {CategoryMapper.class, ReadingSessionMapper.class})
 public interface BookMapper {
 
@@ -17,10 +19,12 @@ public interface BookMapper {
     @Mapping(target = "sagaName", source = "saga.name")
     BookResponse toResponse(Book book);
 
-    @Mapping(target = "sagaName", source = "saga.name")
-    @Mapping(target = "rating", source = "session.rating")
-    @Mapping(target = "endDate", source = "session.endDate")
-    ShelfBookResponse toShelf(Book book);
+    /** @param endDate la fecha de fin de su última lectura completada */
+    @Mapping(target = "id", source = "book.id")
+    @Mapping(target = "sagaName", source = "book.saga.name")
+    @Mapping(target = "rating", source = "book.session.rating")
+    @Mapping(target = "endDate", source = "endDate")
+    ShelfBookResponse toShelf(Book book, LocalDate endDate);
 
     ShelfBookResponse.ShelfCategory toShelfCategory(Category category);
 

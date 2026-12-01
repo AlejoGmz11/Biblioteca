@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
   computed,
   effect,
   inject,
@@ -9,16 +8,18 @@ import {
   signal,
   viewChild
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Book, ReadingStatus } from '../../core/models';
+import { Book, ReadingSession, SessionPatch } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
 import { EbookService } from '../../core/services/ebook.service';
 import { EbookCacheService } from '../../core/services/ebook-cache.service';
 import { SeoService } from '../../core/services/seo.service';
 import { ToastService } from '../../core/services/toast.service';
 import { formatBytes } from '../../core/utils/file-download';
+import { currentPageOf, readingPercent } from '../../core/utils/reading-progress';
+import { ReadingHistoryComponent } from './reading-history.component';
+import { ReadingPanelComponent } from './reading-panel.component';
 import { EbookUploaderComponent } from '../../shared/components/ebook-uploader.component';
 import { ClickOutsideDirective } from '../../shared/directives/click-outside.directive';
 import { BookTypeLabelPipe } from '../../shared/pipes/book-type-label.pipe';
@@ -38,24 +39,10 @@ const COVER_GRADIENTS: [string, string][] = [
   ['#8fa882', '#5a7a5a'],
 ];
 
-const DAY_MS = 86_400_000;
-
-/** Día de calendario (sin zona horaria) de una fecha ISO `YYYY-MM-DD…`. */
-function dayNumber(iso: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY_MS : null;
-}
-
-function todayNumber(): number {
-  const now = new Date();
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS;
-}
-
 @Component({
   selector: 'app-book-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe,
     FormsModule,
     RouterLink,
     BookTypeLabelPipe,
@@ -64,7 +51,9 @@ function todayNumber(): number {
     ConfirmDialogComponent,
     StarRatingComponent,
     IconComponent,
-    EbookUploaderComponent
+    EbookUploaderComponent,
+    ReadingPanelComponent,
+    ReadingHistoryComponent
   ],
   template: `
     @if (book(); as b) {
@@ -156,18 +145,22 @@ function todayNumber(): number {
 
             @if (hasCta()) {
               <div class="col-span-2 row-start-2 flex flex-col gap-2 sm:flex-row lg:mt-4 lg:flex-col">
-                @if (b.ebookFormat && statusValue() !== 'PENDING') {
+                @if (b.ebookFormat && statusValue() === 'READING') {
                   <a [routerLink]="['/books', b.id, 'read']" class="btn-primary">
-                    <app-icon name="book-open" [size]="16" />
-                    {{ statusValue() === 'READING' ? 'Continuar leyendo' : 'Leer de nuevo' }}
+                    <app-icon name="book-open" [size]="16" /> Continuar leyendo
                   </a>
+                } @else if (b.ebookFormat && statusValue() === 'FINISHED') {
+                  <button type="button" class="btn-primary" (click)="openAgain()">
+                    <app-icon name="book-open" [size]="16" /> Leer de nuevo
+                  </button>
                 } @else if (statusValue() === 'PENDING') {
                   <button type="button" class="btn-primary" (click)="startReading()">
                     <app-icon name="play" [size]="16" /> Empezar a leer
                   </button>
-                } @else if (statusValue() === 'READING' && b.pages) {
-                  <button type="button" class="btn-primary" (click)="focusPage()">
-                    <app-icon name="pencil" [size]="16" /> Actualizar página
+                } @else if (statusValue() === 'READING') {
+                  <button type="button" class="btn-primary" (click)="focusProgress()">
+                    <app-icon name="pencil" [size]="16" />
+                    {{ b.pages && b.type !== 'AUDIOBOOK' ? 'Actualizar página' : 'Actualizar avance' }}
                   </button>
                 }
                 @if (b.ebookFormat) {
@@ -243,7 +236,11 @@ function todayNumber(): number {
                     <div class="h-full rounded-full bg-toffee-brown transition-all" [style.width.%]="progressPct()"></div>
                   </div>
                   <p class="mt-1.5 text-[13px] tabular-nums text-slate-500 dark:text-slate-400">
-                    pág. {{ b.session?.currentPage ?? 0 }} de {{ b.pages }} · te faltan {{ pagesLeft() }}
+                    @if (shownPage() !== null) {
+                      pág. {{ shownPage() }} de {{ b.pages }} · te faltan {{ b.pages! - shownPage()! }}
+                    } @else {
+                      Te queda el {{ 100 - progressPct()! }} %
+                    }
                   </p>
                 </div>
               }
@@ -258,91 +255,15 @@ function todayNumber(): number {
               }
             </div>
 
-            <!-- Mi lectura -->
+            <!-- Mi lectura e historial -->
             @if (b.session; as session) {
-              <section class="card col-span-2 p-5 sm:p-6" aria-labelledby="reading-title">
-                <h2 id="reading-title" class="cat-section-label mb-3">Mi lectura</h2>
-
-                <div
-                  class="inline-flex gap-0.5 rounded-[10px] bg-slate-100 p-[3px] dark:bg-slate-800"
-                  role="group"
-                  aria-label="Cambiar estado de lectura"
-                >
-                  @for (status of statuses; track status) {
-                    <button
-                      type="button"
-                      [class]="statusButtonClass(status, session.status)"
-                      [attr.aria-pressed]="session.status === status"
-                      (click)="changeStatus(status)"
-                    >{{ status | readingStatusLabel }}</button>
-                  }
-                </div>
-
-                <div class="mt-4 space-y-4" aria-live="polite">
-                  @if (session.status === 'READING' && b.pages) {
-                    <div>
-                      <label class="label" for="current-page">Página actual</label>
-                      <div class="flex items-center gap-2">
-                        <button
-                          type="button"
-                          class="btn-secondary !h-9 !w-9 !p-0"
-                          aria-label="Una página menos"
-                          [disabled]="savingPage() || (session.currentPage ?? 0) <= 0"
-                          (click)="stepPage(-1)"
-                        ><app-icon name="minus" [size]="14" /></button>
-                        <input
-                          #pageInput
-                          id="current-page"
-                          type="number"
-                          class="input !w-24 text-center font-semibold tabular-nums"
-                          min="0"
-                          [max]="b.pages"
-                          [ngModel]="session.currentPage"
-                          (change)="updateCurrentPage($event)"
-                        />
-                        <button
-                          type="button"
-                          class="btn-secondary !h-9 !w-9 !p-0"
-                          aria-label="Una página más"
-                          [disabled]="savingPage() || (session.currentPage ?? 0) >= b.pages"
-                          (click)="stepPage(1)"
-                        ><app-icon name="plus" [size]="14" /></button>
-                        <span class="text-sm text-slate-500 dark:text-slate-400">de {{ b.pages }}</span>
-                      </div>
-                    </div>
-                  }
-
-                  @if (session.status === 'PENDING') {
-                    <p class="text-sm text-slate-500 dark:text-slate-400">
-                      Todavía no empezaste este libro. Al marcarlo como «Leyendo» se guarda la fecha de inicio.
-                    </p>
-                  }
-
-                  @let days = daysReading();
-                  @if (session.startDate || session.endDate) {
-                    <div class="flex flex-wrap gap-2.5 text-sm">
-                      @if (session.startDate) {
-                        <div class="min-w-28 flex-1 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
-                          <p class="text-xs text-slate-400">Inicio</p>
-                          <p class="font-semibold tabular-nums">{{ session.startDate | date:'dd MMM yyyy' }}</p>
-                        </div>
-                      }
-                      @if (session.endDate) {
-                        <div class="min-w-28 flex-1 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
-                          <p class="text-xs text-slate-400">Fin</p>
-                          <p class="font-semibold tabular-nums">{{ session.endDate | date:'dd MMM yyyy' }}</p>
-                        </div>
-                      }
-                      @if (days !== null) {
-                        <div class="min-w-28 flex-1 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
-                          <p class="text-xs text-slate-400">{{ session.status === 'FINISHED' ? 'Duración' : 'Llevas' }}</p>
-                          <p class="font-semibold tabular-nums">{{ daysLabel(days, session.status) }}</p>
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              </section>
+              <app-reading-panel class="col-span-2" [book]="b" (sessionChange)="setSession($event)" />
+              <app-reading-history
+                class="col-span-2"
+                [bookId]="b.id"
+                [session]="session"
+                (changed)="reloadSession()"
+              />
             }
 
             <!-- Sobre el libro -->
@@ -633,8 +554,6 @@ export class BookDetailPage {
 
   readonly id = input.required<string>();
 
-  protected readonly statuses: ReadingStatus[] = ['PENDING', 'READING', 'FINISHED'];
-
   protected readonly book = signal<Book | null>(null);
   protected readonly sagaSiblings = signal<Book[]>([]);
   protected readonly deleting = signal(false);
@@ -644,9 +563,8 @@ export class BookDetailPage {
   protected readonly removingEbook = signal(false);
   protected readonly downloading = signal(false);
   protected readonly savingOffline = signal(false);
-  protected readonly savingPage = signal(false);
 
-  private readonly pageInput = viewChild<ElementRef<HTMLInputElement>>('pageInput');
+  private readonly readingPanel = viewChild(ReadingPanelComponent);
 
   protected readonly availableOffline = computed(() => {
     const b = this.book();
@@ -660,37 +578,21 @@ export class BookDetailPage {
   protected readonly statusValue = computed(() => this.book()?.session?.status ?? 'PENDING');
   protected readonly progressPct = computed((): number | null => {
     const b = this.book();
-    const total = b?.pages;
-    if (!total || total <= 0) return null;
-    return Math.min(100, Math.round(((b?.session?.currentPage ?? 0) / total) * 100));
+    // Con cantidad de páginas y sin avance todavía, la barra arranca en cero
+    return b ? readingPercent(b) ?? (b.pages ? 0 : null) : null;
   });
-  protected readonly pagesLeft = computed((): number | null => {
+  /** Página que se muestra junto al progreso; null si solo se sabe el porcentaje. */
+  protected readonly shownPage = computed((): number | null => {
     const b = this.book();
-    const total = b?.pages;
-    if (!total) return null;
-    return Math.max(0, total - (b?.session?.currentPage ?? 0));
-  });
-  /** Días de lectura: hasta hoy si está leyéndose, hasta la fecha de fin si terminó. */
-  protected readonly daysReading = computed((): number | null => {
-    const session = this.book()?.session;
-    const start = session?.startDate ? dayNumber(session.startDate) : null;
-    if (start === null) return null;
-    const end = session?.status === 'FINISHED' && session.endDate ? dayNumber(session.endDate) : todayNumber();
-    if (end === null || end < start) return null;
-    return end - start;
+    if (!b?.pages) return null;
+    // Sin avance (o al principio de una relectura) vale la página anotada, o la 0
+    return b.session?.progress ? currentPageOf(b) : b.session?.currentPage ?? 0;
   });
   /** Acción principal bajo la portada: solo existe si hay algo útil que ofrecer. */
   protected readonly hasCta = computed(() => {
     const b = this.book();
     if (!b) return false;
-    switch (this.statusValue()) {
-      case 'PENDING':
-        return true;
-      case 'READING':
-        return !!b.ebookFormat || !!b.pages;
-      default:
-        return !!b.ebookFormat;
-    }
+    return this.statusValue() !== 'FINISHED' || !!b.ebookFormat;
   });
   protected readonly gradient = computed((): string => {
     const title = this.book()?.title ?? '';
@@ -717,27 +619,6 @@ export class BookDetailPage {
       this.removingEbook.set(false);
       this.load();
     });
-  }
-
-  protected statusButtonClass(status: ReadingStatus, current: ReadingStatus): string {
-    const base = 'rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors';
-    if (status !== current) {
-      return `${base} text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white`;
-    }
-    switch (status) {
-      case 'READING':
-        return `${base} bg-toffee-brown text-white shadow-sm`;
-      case 'FINISHED':
-        return `${base} bg-dusty-olive text-white shadow-sm`;
-      default:
-        return `${base} bg-white text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white`;
-    }
-  }
-
-  protected daysLabel(days: number, status: ReadingStatus): string {
-    if (days === 0 && status !== 'FINISHED') return 'Desde hoy';
-    const shown = Math.max(1, days);
-    return shown === 1 ? '1 día' : `${shown} días`;
   }
 
   onEbookUploaded(book: Book): void {
@@ -820,62 +701,42 @@ export class BookDetailPage {
     });
   }
 
-  changeStatus(status: ReadingStatus, onChanged?: () => void): void {
-    const current = this.book();
-    if (!current || current.session?.status === status) {
-      return;
-    }
-    this.bookService.updateSession(current.id, { status }).subscribe({
-      next: (session) => {
-        this.book.update((b) => (b ? { ...b, session } : b));
-        this.toast.success('Estado actualizado');
-        onChanged?.();
-      },
-      error: () => this.toast.error('No se pudo actualizar el estado')
-    });
-  }
-
   /** Marca el libro como «Leyendo» y, si tiene archivo, abre el lector. */
   startReading(): void {
     const current = this.book();
     if (!current) {
       return;
     }
-    this.changeStatus('READING', () => {
+    this.readingPanel()?.changeStatus('READING', () => {
       if (current.ebookFormat) {
         void this.router.navigate(['/books', current.id, 'read']);
       }
     });
   }
 
-  focusPage(): void {
-    const input = this.pageInput()?.nativeElement;
-    input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    input?.focus({ preventScroll: true });
+  openAgain(): void {
+    this.readingPanel()?.openAgain();
+  }
+
+  focusProgress(): void {
+    this.readingPanel()?.focusProgress();
+  }
+
+  setSession(session: ReadingSession): void {
+    this.book.update((b) => (b ? { ...b, session } : b));
+  }
+
+  reloadSession(): void {
+    const current = this.book();
+    if (!current) {
+      return;
+    }
+    this.bookService.getSession(current.id).subscribe((session) => this.setSession(session));
   }
 
   updateRating(rating: number): void {
     // El 0 (repetir la valoración actual) la quita; null no cambiaría nada
     this.patchSession({ rating });
-  }
-
-  updateCurrentPage(event: Event): void {
-    const value = Number((event.target as HTMLInputElement).value);
-    this.patchSession({ currentPage: Number.isFinite(value) ? value : null });
-  }
-
-  stepPage(delta: number): void {
-    const current = this.book();
-    if (!current?.session || this.savingPage()) {
-      return;
-    }
-    const page = current.session.currentPage ?? 0;
-    const next = Math.min(current.pages ?? Number.MAX_SAFE_INTEGER, Math.max(0, page + delta));
-    if (next === page) {
-      return;
-    }
-    this.savingPage.set(true);
-    this.patchSession({ currentPage: next }, () => this.savingPage.set(false));
   }
 
   updateNotes(event: Event): void {
@@ -899,20 +760,14 @@ export class BookDetailPage {
     });
   }
 
-  private patchSession(patch: Parameters<BookService['updateSession']>[1], onSettled?: () => void): void {
+  private patchSession(patch: SessionPatch): void {
     const current = this.book();
     if (!current) {
       return;
     }
     this.bookService.updateSession(current.id, patch).subscribe({
-      next: (session) => {
-        this.book.update((b) => (b ? { ...b, session } : b));
-        onSettled?.();
-      },
-      error: () => {
-        this.toast.error('No se pudo guardar el cambio');
-        onSettled?.();
-      }
+      next: (session) => this.setSession(session),
+      error: () => this.toast.error('No se pudo guardar el cambio')
     });
   }
 

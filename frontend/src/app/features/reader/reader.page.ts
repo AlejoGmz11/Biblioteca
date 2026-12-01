@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  NgZone,
   afterNextRender,
   computed,
   effect,
@@ -15,7 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { Subject, debounceTime } from 'rxjs';
-import { Book } from '../../core/models';
+import { Book, ReadingSession, ReadingStatus } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
 import { EbookService } from '../../core/services/ebook.service';
 import { EbookCacheService } from '../../core/services/ebook-cache.service';
@@ -25,29 +26,43 @@ import { SessionTimeoutService } from '../../core/services/session-timeout.servi
 import { ThemeService } from '../../core/services/theme.service';
 import { ToastService } from '../../core/services/toast.service';
 import { isUnreachable } from '../../core/utils/http-errors';
+import { localDay } from '../../core/utils/local-date';
+import { newId } from '../../core/utils/new-id';
 import { IconComponent } from '../../shared/components/icon.component';
 import { DictionaryPanelComponent, DictionaryRequest } from './dictionary-panel.component';
 import { EpubReaderComponent, EpubTocItem, ReadingProgress } from './epub-reader.component';
 import { PdfChapter, PdfReaderComponent } from './pdf-reader.component';
+import { ReaderNoticeComponent } from './reader-notice.component';
+import { ReadingTracker, Span } from './reading-tracker';
 
 /** Espera sin pasar página antes de guardar la posición. */
 const SAVE_DEBOUNCE_MS = 1500;
+/** Cada cuánto se envía lo leído mientras el libro sigue abierto. */
+const SEND_READING_MS = 60_000;
 /** Cuánto se espera, al abrir, a que llegue al servidor lo leído sin conexión. */
 const FLUSH_WAIT_MS = 3000;
 
 /**
  * Lector a pantalla completa. Descarga el archivo (a través del interceptor
  * JWT), elige el visor según el formato y sincroniza el progreso con la
- * sesión de lectura: página actual para PDF, ubicación CFI para EPUB.
+ * sesión de lectura: página actual para PDF, ubicación CFI para EPUB. También
+ * anota los tramos que se leen y actualiza el estado del libro.
  */
 @Component({
   selector: 'app-reader-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IconComponent, PdfReaderComponent, EpubReaderComponent, DictionaryPanelComponent],
+  imports: [
+    RouterLink,
+    IconComponent,
+    PdfReaderComponent,
+    EpubReaderComponent,
+    DictionaryPanelComponent,
+    ReaderNoticeComponent
+  ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
     // Salir, cambiar de app o apagar la pantalla: guardar sin esperar la pausa
-    '(window:pagehide)': 'flush()',
+    '(window:pagehide)': 'saveAll()',
     '(document:visibilitychange)': 'onVisibilityChange()'
   },
   template: `
@@ -218,7 +233,7 @@ const FLUSH_WAIT_MS = 3000;
                     (locationChange)="onLocation($event)"
                     (chapterChange)="chapter.set($event)"
                     (tocLoaded)="toc.set($event)"
-                    (progressChange)="epubProgress.set($event)"
+                    (progressChange)="onEpubProgress($event)"
                     [cacheKey]="id()"
                   />
                 }
@@ -272,6 +287,25 @@ const FLUSH_WAIT_MS = 3000;
                 }
               </ul>
             </nav>
+          }
+
+          @switch (notice()) {
+            @case ('started') {
+              <app-reader-notice
+                message="Lo marcamos como «Leyendo»."
+                actionLabel="Deshacer"
+                (action)="undoStart()"
+                (dismissed)="notice.set(null)"
+              />
+            }
+            @case ('end') {
+              <app-reader-notice
+                message="Llegaste al final."
+                actionLabel="Marcar como terminado"
+                (action)="markFinished()"
+                (dismissed)="notice.set(null)"
+              />
+            }
           }
         }
       </div>
@@ -391,25 +425,46 @@ export class ReaderPage {
   private destroyed = false;
   protected readonly initialEpubLocation = signal<string | null>(null);
 
+  // Tramos leídos y avisos
+  private readonly tracker = new ReadingTracker();
+  protected readonly notice = signal<'started' | 'end' | null>(null);
+  /** Número de lectura anotado en el dispositivo, por si se abre sin conexión. */
+  private deviceRead: number | undefined;
+  private startRequested = false;
+  private endSuggested = false;
+  private sendTimer: ReturnType<typeof setInterval> | undefined;
+
   constructor() {
     this.progressUpdates
       .pipe(debounceTime(SAVE_DEBOUNCE_MS), takeUntilDestroyed())
       .subscribe(() => this.flush());
 
-    // Página actual del PDF → sesión de lectura (con debounce)
+    // Página actual del PDF → sesión de lectura (con debounce) y tramo en pantalla
     effect(() => {
       const page = this.page();
-      if (this.isPdf() && this.totalPages() > 0) {
-        untracked(() => this.onPdfPage(page));
+      const total = this.totalPages();
+      if (this.isPdf() && total > 0) {
+        untracked(() => {
+          this.onPdfPage(page);
+          this.onScreen({ from: (page - 1) / total, to: page / total }, page === total);
+        });
       }
     });
 
+    const zone = inject(NgZone);
     // Solo en navegador: descarga y visores dependen del DOM
-    afterNextRender(() => void this.load());
+    afterNextRender(() => {
+      void this.load();
+      // Fuera de Angular para no retrasar la estabilidad de la app
+      zone.runOutsideAngular(() => {
+        this.sendTimer = setInterval(() => zone.run(() => this.onReadingTick()), SEND_READING_MS);
+      });
+    });
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
-      this.flush();
+      clearInterval(this.sendTimer);
+      this.saveAll();
     });
   }
 
@@ -609,7 +664,9 @@ export class ReaderPage {
 
   /** La posición más reciente entre la del servidor y la de este dispositivo. */
   private restorePosition(book: Book): void {
-    const position = choosePosition(book.session, this.sync.localPosition(book.id));
+    const local = this.sync.localPosition(book.id);
+    this.deviceRead = local?.read;
+    const position = choosePosition(book.session, local);
     if (book.ebookFormat === 'PDF') {
       this.openedPage = position.currentPage || 1;
       this.page.set(this.openedPage);
@@ -631,7 +688,18 @@ export class ReaderPage {
   }
 
   protected onVisibilityChange(): void {
-    if (document.visibilityState === 'hidden') this.flush();
+    if (document.visibilityState === 'hidden') {
+      this.tracker.pause();
+      this.saveAll();
+    } else {
+      this.tracker.resume();
+    }
+  }
+
+  /** Guarda ya la posición y los tramos leídos. */
+  protected saveAll(): void {
+    this.flush();
+    this.sendReading();
   }
 
   /** Guarda ya la última posición: tras la pausa, al salir o al ocultar la pestaña. */
@@ -640,12 +708,128 @@ export class ReaderPage {
     const position = this.latest;
     if (!current || !position || this.isSaved(position)) return;
     this.saved = position;
-    void this.sync.save(current.id, position);
+    const progress = this.shownProgress();
+    const readNumber = this.readNumber();
+    void this.sync.save(current.id, {
+      ...position,
+      ...(progress === null ? {} : { progress }),
+      ...(readNumber === undefined ? {} : { readNumber })
+    });
   }
 
   private isSaved(position: ReadingPosition): boolean {
     return (
       this.saved?.currentPage === position.currentPage && this.saved?.ebookLocation === position.ebookLocation
     );
+  }
+
+  // --- tramos leídos y estado del libro ---
+
+  onEpubProgress(progress: ReadingProgress): void {
+    this.epubProgress.set(progress);
+    this.onScreen(progress.span ?? null, progress.atEnd ?? false);
+  }
+
+  private onScreen(span: Span | null, atEnd: boolean): void {
+    this.tracker.show(span);
+    this.startReadingIfPending();
+    if (atEnd) this.suggestFinishing();
+  }
+
+  /** Avance (0 a 1) de lo que se está viendo, si se conoce. */
+  private shownProgress(): number | null {
+    if (this.isPdf()) {
+      const total = this.totalPages();
+      return total ? this.page() / total : null;
+    }
+    const progress = this.epubProgress();
+    if (progress?.atEnd) return 1;
+    return progress?.percentage == null ? null : progress.percentage / 100;
+  }
+
+  private readNumber(): number | undefined {
+    return this.book()?.session?.readNumber ?? this.deviceRead;
+  }
+
+  /** Cada minuto con el libro abierto. */
+  private onReadingTick(): void {
+    this.sendReading();
+    this.startReadingIfPending();
+  }
+
+  /** Encola lo leído: cada minuto, al salir y al ocultar la pestaña. */
+  private sendReading(): void {
+    const current = this.book();
+    if (!current) return;
+    const stretches = this.tracker.drain();
+    if (stretches.length === 0) return;
+    const readNumber = this.readNumber();
+    const sourcePages = (this.isPdf() ? this.totalPages() : this.epubProgress()?.estimatedPages) || undefined;
+    void this.sync.recordReading(
+      stretches.map((stretch) => ({
+        clientId: newId(),
+        bookId: current.id,
+        readNumber,
+        day: stretch.day,
+        from: stretch.from,
+        to: stretch.to,
+        source: 'READER' as const,
+        sourcePages
+      }))
+    );
+  }
+
+  /**
+   * Leer un libro pendiente lo pasa a Leyendo; se puede deshacer. Solo mientras
+   * sigue abierto: asomarse a la primera página y salir no cambia el estado.
+   */
+  private startReadingIfPending(): void {
+    const current = this.book();
+    if (this.startRequested || current?.session?.status !== 'PENDING' || !this.tracker.hasRead) return;
+    this.startRequested = true;
+    this.bookService.updateSession(current.id, { status: 'READING', localDate: localDay() }).subscribe({
+      next: (session) => {
+        this.adoptSession(session);
+        // El aviso de final, si ya se ve, tiene prioridad
+        if (this.notice() === null) this.notice.set('started');
+      },
+      error: (error: unknown) => {
+        // Sin conexión se vuelve a intentar más adelante
+        if (isUnreachable(error)) this.startRequested = false;
+      }
+    });
+  }
+
+  protected undoStart(): void {
+    this.changeStatus('PENDING', 'No se pudo deshacer');
+  }
+
+  protected markFinished(): void {
+    this.sendReading();
+    this.changeStatus('FINISHED', 'No se pudo marcar como terminado', 'Marcado como terminado');
+  }
+
+  private suggestFinishing(): void {
+    const status = this.book()?.session?.status;
+    if (this.endSuggested || !status || status === 'FINISHED') return;
+    this.endSuggested = true;
+    this.notice.set('end');
+  }
+
+  private changeStatus(status: ReadingStatus, failure: string, success?: string): void {
+    const current = this.book();
+    if (!current) return;
+    this.notice.set(null);
+    this.bookService.updateSession(current.id, { status, localDate: localDay() }).subscribe({
+      next: (session) => {
+        this.adoptSession(session);
+        if (success) this.toast.success(success);
+      },
+      error: () => this.toast.error(failure)
+    });
+  }
+
+  private adoptSession(session: ReadingSession): void {
+    this.book.update((book) => book && { ...book, session });
   }
 }
