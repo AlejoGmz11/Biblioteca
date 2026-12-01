@@ -12,6 +12,7 @@ import {
   SessionPatch,
   ShelfBook
 } from '../models';
+import { formatSort } from '../utils/book-sort';
 
 @Injectable({ providedIn: 'root' })
 export class BookService {
@@ -29,6 +30,7 @@ export class BookService {
     if (filters.search) params = params.set('search', filters.search);
     if (filters.saga) params = params.set('saga', filters.saga);
     if (filters.rating) params = params.set('rating', filters.rating);
+    if (filters.sort) params = params.set('sort', formatSort(filters.sort));
 
     return this.http
       .get<ApiResponse<PageResponse<Book>>>(this.base, { params })

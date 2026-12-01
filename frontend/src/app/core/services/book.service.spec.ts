@@ -31,6 +31,14 @@ describe('BookService', () => {
     req.flush({ success: true, message: 'OK', data: { content: [] }, timestamp: '' });
   });
 
+  it('sends the order as «field,direction»', () => {
+    service.list({ sort: { field: 'title', direction: 'asc' } }).subscribe();
+
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiUrl}/books`);
+    expect(req.request.params.get('sort')).toBe('title,asc');
+    req.flush({ success: true, message: 'OK', data: { content: [] }, timestamp: '' });
+  });
+
   it('omits empty filters', () => {
     service.list({}).subscribe();
 

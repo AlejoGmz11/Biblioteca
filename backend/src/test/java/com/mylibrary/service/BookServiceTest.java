@@ -4,6 +4,7 @@ import com.mylibrary.domain.*;
 import com.mylibrary.dto.book.BookRequest;
 import com.mylibrary.dto.book.BookResponse;
 import com.mylibrary.dto.book.ShelfBookResponse;
+import com.mylibrary.exception.BadRequestException;
 import com.mylibrary.exception.ResourceNotFoundException;
 import com.mylibrary.mapper.BookMapper;
 import com.mylibrary.repository.BookRepository;
@@ -16,8 +17,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
 import java.util.Optional;
@@ -202,6 +209,29 @@ class BookServiceTest {
         when(bookMapper.toShelf(dune)).thenReturn(mapped);
 
         assertThat(bookService.shelf(1L)).containsExactly(mapped);
+    }
+
+    @Test
+    void listRejectsUnknownOrderFields() {
+        Pageable pageable = PageRequest.of(0, 12, Sort.by("user.password"));
+
+        assertThatThrownBy(() -> bookService.list(1L, null, null, null, null, null, null, null, pageable))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("user.password");
+        verifyNoInteractions(bookRepository);
+    }
+
+    @Test
+    void listAsksForAnUnsortedPageBecauseTheSpecificationSorts() {
+        when(bookRepository.findAll(ArgumentMatchers.<Specification<Book>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
+
+        bookService.list(1L, null, null, null, null, null, null, null,
+                PageRequest.of(2, 24, Sort.by("title")));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(bookRepository).findAll(ArgumentMatchers.<Specification<Book>>any(), captor.capture());
+        assertThat(captor.getValue()).isEqualTo(PageRequest.of(2, 24));
     }
 
     @Test

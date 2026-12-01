@@ -16,6 +16,8 @@ docker compose up -d
 
 Levanta PostgreSQL 16 en `localhost:5433` (BD `mylibrary`, usuario/contraseña `mylibrary`). Se usa el
 puerto 5433 porque el 5432 lo ocupa una instalación nativa de PostgreSQL en la máquina de desarrollo.
+Títulos, autores, sagas y categorías se ordenan con la intercalación `es-x-icu`, así que en producción
+hace falta un PostgreSQL compilado con ICU (las imágenes oficiales lo están).
 
 También levanta **MinIO** (almacenamiento S3-compatible para los ebooks): API en `localhost:9000` y
 consola web en `localhost:9001` (usuario `mylibrary`, contraseña `mylibrary123`). El backend crea el
@@ -88,7 +90,7 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | POST | `/api/auth/refresh` | Renovar tokens |
 | POST | `/api/auth/forgot-password` | Pide el enlace de recuperación por email. Responde siempre 200 con el mismo mensaje (no revela si el email existe) |
 | POST | `/api/auth/reset-password` | `{ token, newPassword }`: token de un solo uso que caduca a los 30 min; en BD solo se guarda su hash SHA-256 |
-| GET | `/api/books` | Listado paginado. Filtros: `status`, `category`, `type`, `author`, `search`, `page`, `size`, `sort` |
+| GET | `/api/books` | Listado paginado. Filtros: `status`, `category`, `type`, `author`, `search`, `saga`, `rating`, `page`, `size`. Orden: `sort=campo,asc\|desc` (se puede repetir) por `createdAt` (por defecto, descendente), `title`, `author`, `pages`, `rating` o `finished`; otro campo responde 400. Los libros sin el dato van al final, y la valoración y la fecha de fin solo cuentan en los terminados |
 | POST / GET / PUT / DELETE | `/api/books[/{id}]` | CRUD de libros |
 | GET | `/api/books/shelf` | Todos los libros terminados, sin paginar, para la biblioteca 3D (`/shelf` en el frontend; la sala se genera con los scripts de `tools/blender/`) |
 | GET | `/api/books/{id}/cover` | Portada del libro (subida o externa) servida por la API. Las externas se descargan con protección SSRF: solo http/https estándar hacia direcciones públicas, imágenes de hasta 5 MB |

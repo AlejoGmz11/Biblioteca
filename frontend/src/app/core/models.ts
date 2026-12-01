@@ -178,7 +178,17 @@ export interface DictionaryEntry {
   lemmas: DictionaryLemma[];
 }
 
+/** Campos por los que la API permite ordenar el listado. */
+export type BookSortField = 'createdAt' | 'title' | 'author' | 'pages' | 'rating' | 'finished';
+export type SortDirection = 'asc' | 'desc';
+
+export interface BookSort {
+  field: BookSortField;
+  direction: SortDirection;
+}
+
 export interface BookFilters {
+  sort?: BookSort;
   status?: ReadingStatus | '';
   category?: number | '';
   type?: BookType | '';

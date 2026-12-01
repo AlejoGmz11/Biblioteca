@@ -13,7 +13,9 @@ import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.exception.BadRequestException;
 import com.mylibrary.exception.ResourceNotFoundException;
 import com.mylibrary.mapper.BookMapper;
+import com.mylibrary.repository.BookOrder;
 import com.mylibrary.repository.BookRepository;
+import com.mylibrary.repository.BookSortField;
 import com.mylibrary.repository.BookSpecifications;
 import com.mylibrary.repository.CategoryRepository;
 import com.mylibrary.repository.SagaRepository;
@@ -22,7 +24,9 @@ import com.mylibrary.service.storage.EbookStorage;
 import com.mylibrary.util.TransactionHooks;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,7 +86,20 @@ public class BookService {
         if (search != null && !search.isBlank()) {
             spec = spec.and(BookSpecifications.matchesSearch(search));
         }
-        return PageResponse.from(bookRepository.findAll(spec, pageable), bookMapper::toResponse);
+        spec = spec.and(BookSpecifications.orderedBy(parseOrder(pageable.getSort())));
+        // La página va sin Sort: el orden lo pone la especificación
+        Pageable page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        return PageResponse.from(bookRepository.findAll(spec, page), bookMapper::toResponse);
+    }
+
+    /** Solo se puede ordenar por los campos de {@link BookSortField}. */
+    private static List<BookOrder> parseOrder(Sort sort) {
+        return sort.stream()
+                .map(order -> new BookOrder(
+                        BookSortField.fromParameter(order.getProperty()).orElseThrow(() ->
+                                new BadRequestException("Campo de orden no válido: " + order.getProperty())),
+                        order.isAscending()))
+                .toList();
     }
 
     /** Todos los libros terminados, sin paginar, para la biblioteca 3D. */
