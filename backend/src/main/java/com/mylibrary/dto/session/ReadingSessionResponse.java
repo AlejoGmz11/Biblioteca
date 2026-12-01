@@ -20,6 +20,10 @@ public record ReadingSessionResponse(
         String ebookLocation,
         /** Cuándo se leyó la posición guardada; null si es anterior a este dato. */
         Instant positionUpdatedAt,
+        /** Número de la lectura actual. */
+        int readNumber,
+        /** Avance de la lectura actual, de 0 a 1; null si no se sabe. */
+        Double progress,
         LocalDateTime createdAt
 ) {
 }

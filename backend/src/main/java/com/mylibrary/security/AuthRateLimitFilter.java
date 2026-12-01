@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,10 +23,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private final int maxRequestsPerMinute;
+    private final Clock clock;
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
 
-    public AuthRateLimitFilter(@Value("${app.rate-limit.auth-requests-per-minute}") int maxRequestsPerMinute) {
+    public AuthRateLimitFilter(@Value("${app.rate-limit.auth-requests-per-minute}") int maxRequestsPerMinute,
+                               Clock clock) {
         this.maxRequestsPerMinute = maxRequestsPerMinute;
+        this.clock = clock;
     }
 
     @Override
@@ -37,7 +41,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        long currentMinute = System.currentTimeMillis() / 60_000;
+        long currentMinute = clock.millis() / 60_000;
         Window window = windows.compute(clientIp(request), (ip, existing) ->
                 existing == null || existing.minute != currentMinute ? new Window(currentMinute) : existing);
 

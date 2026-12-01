@@ -16,6 +16,7 @@ import type Book from 'epubjs/types/book';
 import type Rendition from 'epubjs/types/rendition';
 import type { NavItem } from 'epubjs/types/navigation';
 import type Section from 'epubjs/types/section';
+import type { Span } from './reading-tracker';
 
 export interface EpubTocItem {
   label: string;
@@ -33,10 +34,19 @@ export interface ReadingProgress {
   /** Pantalla actual y total dentro del capítulo (con la maquetación actual). */
   chapterPage: number | null;
   chapterTotal: number | null;
+  /** Lo que se ve, de 0 a 1 sobre el libro; falta mientras no haya localizaciones. */
+  span?: Span | null;
+  /** Se ve el final del libro. */
+  atEnd?: boolean;
+  /** Páginas del libro según su cantidad de texto, para contar lo leído si no se saben. */
+  estimatedPages?: number | null;
 }
 
 /** Cada cuántos caracteres se marca una localización; sirven para medir cuánto texto tiene cada sección. */
 const CHARS_PER_LOCATION = 1000;
+
+/** Texto de una página impresa normal. */
+const CHARS_PER_PAGE = 1800;
 
 const LOCATIONS_PREFIX = 'mylibrary-epub-locations-';
 
@@ -81,6 +91,8 @@ const LAYOUT_SETTLE_MS = 150;
 /** Forma del evento `relocated` de epub.js (solo lo que usamos). */
 interface EpubLocation {
   start: { cfi: string; href: string; index: number; displayed?: { page: number; total: number } };
+  end?: { cfi: string };
+  atEnd?: boolean;
 }
 
 function safeDecode(value: string): string {
@@ -498,17 +510,31 @@ export class EpubReaderComponent {
     const pages = this.realPages(location);
     const page = pages?.page ?? null;
     const totalPages = pages?.totalPages ?? null;
+    const locations = this.locationsReady && this.book ? this.book.locations.length() : 0;
     let percentage: number | null = null;
-    if (this.locationsReady && this.book && this.book.locations.length() > 0) {
-      percentage = Math.round(this.book.locations.percentageFromCfi(location.start.cfi) * 100);
+    if (locations > 0) {
+      percentage = Math.round(this.book!.locations.percentageFromCfi(location.start.cfi) * 100);
     }
     this.progressChange.emit({
       page,
       totalPages,
       percentage,
       chapterPage: displayed?.page ?? null,
-      chapterTotal: displayed?.total ?? null
+      chapterTotal: displayed?.total ?? null,
+      span: locations > 0 ? this.visibleSpan(location, locations) : null,
+      atEnd: !!location.atEnd,
+      estimatedPages:
+        locations > 0 ? Math.max(1, Math.round((locations * CHARS_PER_LOCATION) / CHARS_PER_PAGE)) : null
     });
+  }
+
+  /** La parte del libro que se ve; si no llega a una localización, cuenta como una. */
+  private visibleSpan(location: EpubLocation, locations: number): Span {
+    const at = (cfi: string) => this.book!.locations.percentageFromCfi(cfi);
+    const step = 1 / locations;
+    const from = Math.min(at(location.start.cfi), 1 - step);
+    const to = location.atEnd ? 1 : Math.max(location.end ? at(location.end.cfi) : 0, from + step);
+    return { from, to: Math.min(1, to) };
   }
 
   private onKey(event: KeyboardEvent): void {

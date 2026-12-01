@@ -48,7 +48,7 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
             <div>
               <p class="text-lg font-semibold">{{ user.username }}</p>
               <p class="text-sm text-slate-500 dark:text-slate-400">
-                Miembro desde {{ user.createdAt | date: 'MMMM yyyy' }}
+                Miembro desde {{ user.createdAt | date: "MMMM 'de' y" }}
               </p>
             </div>
           </div>

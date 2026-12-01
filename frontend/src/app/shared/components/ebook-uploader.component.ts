@@ -41,7 +41,7 @@ import { IconComponent } from './icon.component';
             <div class="h-full rounded-full bg-primary-600 transition-[width] duration-200" [style.width.%]="progress()"></div>
           </div>
           <p class="mt-1 text-xs text-slate-400" aria-live="polite">
-            {{ progress() < 100 ? 'Subiendo… ' + progress() + '%' : 'Procesando archivo…' }}
+            {{ progress() < 100 ? 'Subiendo… ' + progress() + ' %' : 'Procesando archivo…' }}
           </p>
         </div>
       } @else {

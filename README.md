@@ -90,15 +90,22 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | POST | `/api/auth/refresh` | Renovar tokens |
 | POST | `/api/auth/forgot-password` | Pide el enlace de recuperación por email. Responde siempre 200 con el mismo mensaje (no revela si el email existe) |
 | POST | `/api/auth/reset-password` | `{ token, newPassword }`: token de un solo uso que caduca a los 30 min; en BD solo se guarda su hash SHA-256 |
-| GET | `/api/books` | Listado paginado. Filtros: `status`, `category`, `type`, `author`, `search`, `saga`, `rating`, `page`, `size`. Orden: `sort=campo,asc\|desc` (se puede repetir) por `createdAt` (por defecto, descendente), `title`, `author`, `pages`, `rating` o `finished`; otro campo responde 400. Los libros sin el dato van al final, y la valoración y la fecha de fin solo cuentan en los terminados |
+| GET | `/api/books` | Listado paginado. Filtros: `status`, `category`, `type`, `author`, `search`, `saga`, `rating`, `page`, `size`. Orden: `sort=campo,asc\|desc` (se puede repetir) por `createdAt` (por defecto, descendente), `title`, `author`, `pages`, `rating` o `finished`; otro campo responde 400. Los libros sin el dato van al final. La valoración y la fecha de fin solo cuentan en los libros con alguna lectura completada (terminados o con lecturas anteriores) |
 | POST / GET / PUT / DELETE | `/api/books[/{id}]` | CRUD de libros |
-| GET | `/api/books/shelf` | Todos los libros terminados, sin paginar, para la biblioteca 3D (`/shelf` en el frontend; la sala se genera con los scripts de `tools/blender/`) |
+| GET | `/api/books/shelf` | Todos los libros leídos alguna vez (aunque se estén releyendo), sin paginar, para la biblioteca 3D (`/shelf` en el frontend; la sala se genera con los scripts de `tools/blender/`) |
 | GET | `/api/books/{id}/cover` | Portada del libro (subida o externa) servida por la API. Las externas se descargan con protección SSRF: solo http/https estándar hacia direcciones públicas, imágenes de hasta 5 MB |
-| GET / PATCH | `/api/books/{id}/session` | Sesión de lectura (estado, fechas, rating 0.5–5 en pasos de media estrella —`0` lo quita—, notas, página actual o CFI). Con `positionAgeMs` (cuánto hace que se leyó la posición), un avance que llega tarde no pisa uno más nuevo |
+| GET / PATCH | `/api/books/{id}/session` | Sesión de lectura (estado, fechas, rating 0.5–5 en pasos de media estrella —`0` lo quita—, notas, página actual o CFI, avance `progress` de 0 a 1). Con `positionAgeMs` (cuánto hace que se leyó la posición), un avance que llega tarde no pisa uno más nuevo; la posición de una lectura anterior (`readNumber`) se ignora. `localDate` fija el día (hoy − 90 a hoy + 1) y `countPages: true` anota como leído lo avanzado a mano. Pasar a `PENDING` descarta la lectura actual; `FINISHED` → `READING` corrige una marca por error |
+| GET / POST | `/api/books/{id}/reads` | Historial de lecturas completadas / añadir una anterior |
+| PUT / DELETE | `/api/books/{id}/reads/{readId}` | Corregir (se reemplaza entera) o borrar una lectura anterior |
+| POST | `/api/books/{id}/reads/restart` | Volver a leer: archiva la lectura terminada y empieza otra (409 si no está terminado) |
+| GET | `/api/books/{id}/reading-events` | Tramos leídos de un libro |
+| POST | `/api/reading-events` | Lote de hasta 200 tramos (`clientId`, `bookId`, `day`, `from`, `to`); reenviarlo no duplica y los inválidos se informan aparte |
+| DELETE | `/api/reading-events/{eventId}` | Borrar un tramo |
 | GET / POST / PUT / DELETE | `/api/categories[/{id}]` | CRUD de categorías (las predefinidas no se pueden modificar/eliminar) |
 | GET | `/api/sagas` | Sagas del usuario con nº de libros; en libros, `saga` (nombre) y `sagaOrder` agrupan; filtro `?saga=<id\|none>` (`none` = autoconclusivos) |
-| GET | `/api/stats/dashboard` | Total de libros, por estado, páginas leídas, libros/mes, media de días por libro |
-| GET | `/api/export/csv` · `/api/export/json` | Exportación de datos |
+| GET | `/api/stats/dashboard` | Total de libros, por estado, páginas leídas, libros/mes, media de días por libro. Cuenta todas las lecturas completadas, relecturas incluidas |
+| GET | `/api/stats/activity?today=AAAA-MM-DD` | Páginas por día del último año, racha actual y máxima, y fecha estimada de fin de los libros en curso |
+| GET | `/api/export/csv` · `/api/export/json` | Exportación de datos. El JSON incluye lecturas y tramos; el CSV, `timesRead` y `lastFinished`, con las celdas que parecen fórmulas neutralizadas |
 | POST | `/api/upload/image` | Subida de portada (multipart, máx. 5 MB) |
 | GET | `/api/images/{filename}` | Servir imágenes subidas (público) |
 | GET / PATCH | `/api/profile` | Perfil del usuario |
@@ -136,7 +143,8 @@ SOLID: inyección por constructor en todo el proyecto, interfaces segregadas (`I
 - **Accesibilidad (WCAG AA):** skip link, roles ARIA, `aria-live`, `aria-expanded`, `aria-invalid`/`aria-errormessage` en formularios, foco gestionado en diálogos, navegación completa por teclado, tamaños en `rem`, contraste válido también en modo oscuro.
 - **Modo oscuro** persistente en `localStorage` (clase `.dark` + Tailwind `darkMode: 'class'`), aplicado antes del primer paint.
 - **Ebooks:** subida con drag & drop y barra de progreso, "importar desde archivo" en el alta de libros, y **lector integrado** en `/books/:id/read`: PDF con `pdfjs-dist` (modo página o scroll continuo, zoom, gestos táctiles) y EPUB con `epubjs` (índice, tamaño de letra, tema claro/oscuro). El progreso se sincroniza con la sesión de lectura (página actual / CFI) y se reanuda al reabrir.
-- **PWA:** instalable (`manifest.webmanifest` + iconos), app shell y catálogo cacheados por el service worker de Angular (solo en build de producción; esas respuestas se borran al cerrar sesión), y **lectura sin conexión**: "Guardar para leer sin conexión" guarda el archivo en IndexedDB, visible solo para esa cuenta, y el lector lo abre si el servidor no responde. El avance queda en una cola local y se envía al volver la conexión; entre dispositivos gana la posición leída más recientemente.
+- **Historial y relecturas:** el lector anota las partes que se ven al menos 5 segundos (cada una cuenta una vez por lectura), pasa a «Leyendo» un libro pendiente (con «Deshacer») y al final sugiere marcarlo terminado. En la ficha se carga el avance de libros en papel y audiolibros, se vuelve a leer y se corrige el historial. El panel muestra racha, mapa de páginas por día y fecha estimada de fin.
+- **PWA:** instalable (`manifest.webmanifest` + iconos), app shell y catálogo cacheados por el service worker de Angular (solo en build de producción; esas respuestas se borran al cerrar sesión), y **lectura sin conexión**: "Guardar para leer sin conexión" guarda el archivo en IndexedDB, visible solo para esa cuenta, y el lector lo abre si el servidor no responde. El avance y lo leído quedan en una cola local y se envían al volver la conexión; entre dispositivos gana la posición leída más recientemente.
 - Componentes compartidos: Navbar, BookCard, BookTable, StarRating, ImageUploader (drag & drop), SearchBar (debounce 300 ms), FilterPanel, StatCard, ConfirmDialog, ToastNotification, DarkModeToggle, Pagination.
 
 ## Estructura

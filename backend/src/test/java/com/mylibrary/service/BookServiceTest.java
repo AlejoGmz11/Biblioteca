@@ -9,6 +9,7 @@ import com.mylibrary.exception.ResourceNotFoundException;
 import com.mylibrary.mapper.BookMapper;
 import com.mylibrary.repository.BookRepository;
 import com.mylibrary.repository.CategoryRepository;
+import com.mylibrary.repository.PastReadRepository;
 import com.mylibrary.repository.SagaRepository;
 import com.mylibrary.service.factory.BookFactory;
 import com.mylibrary.service.storage.EbookStorage;
@@ -26,6 +27,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,6 +54,8 @@ class BookServiceTest {
     private EntityManager entityManager;
     @Mock
     private EbookStorage ebookStorage;
+    @Mock
+    private PastReadRepository pastReadRepository;
 
     private BookService bookService;
 
@@ -60,7 +64,7 @@ class BookServiceTest {
     @BeforeEach
     void setUp() {
         bookService = new BookService(bookRepository, categoryRepository, sagaRepository,
-                new BookFactory(), bookMapper, userService, entityManager, ebookStorage);
+                new BookFactory(), bookMapper, userService, entityManager, ebookStorage, pastReadRepository);
     }
 
     @Test
@@ -206,9 +210,34 @@ class BookServiceTest {
         ShelfBookResponse mapped = new ShelfBookResponse(5L, "Dune", "Herbert", 412, List.of(),
                 null, null, null, null, 4.5, null);
         when(bookRepository.findShelfBooks(1L, ReadingStatus.FINISHED)).thenReturn(List.of(dune));
-        when(bookMapper.toShelf(dune)).thenReturn(mapped);
+        when(bookMapper.toShelf(dune, null)).thenReturn(mapped);
 
         assertThat(bookService.shelf(1L)).containsExactly(mapped);
+    }
+
+    @Test
+    void shelfShowsTheLatestCompletedRead() {
+        Book rereading = PhysicalBook.builder().id(5L).title("Dune").author("Herbert").user(user).build();
+        rereading.setSession(ReadingSession.builder().status(ReadingStatus.READING).build());
+        Book finished = PhysicalBook.builder().id(6L).title("Emma").author("Austen").user(user).build();
+        finished.setSession(ReadingSession.builder()
+                .status(ReadingStatus.FINISHED).endDate(LocalDate.of(2026, 3, 1)).build());
+        when(bookRepository.findShelfBooks(1L, ReadingStatus.FINISHED)).thenReturn(List.of(rereading, finished));
+        List<PastReadRepository.LastRead> past = List.of(
+                lastRead(5L, LocalDate.of(2025, 5, 2)), lastRead(6L, LocalDate.of(2024, 1, 9)));
+        when(pastReadRepository.findLastEndDates(1L)).thenReturn(past);
+
+        bookService.shelf(1L);
+
+        verify(bookMapper).toShelf(rereading, LocalDate.of(2025, 5, 2));
+        verify(bookMapper).toShelf(finished, LocalDate.of(2026, 3, 1));
+    }
+
+    private static PastReadRepository.LastRead lastRead(Long bookId, LocalDate endDate) {
+        PastReadRepository.LastRead read = mock(PastReadRepository.LastRead.class);
+        when(read.getBookId()).thenReturn(bookId);
+        when(read.getEndDate()).thenReturn(endDate);
+        return read;
     }
 
     @Test

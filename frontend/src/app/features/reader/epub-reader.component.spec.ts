@@ -1,6 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import JSZip from 'jszip';
-import { EpubReaderComponent, dropStaleLocations, extractWord, locationsCacheKey } from './epub-reader.component';
+import {
+  EpubReaderComponent,
+  ReadingProgress,
+  dropStaleLocations,
+  extractWord,
+  locationsCacheKey
+} from './epub-reader.component';
 
 /** EPUB mínimo con texto para varias pantallas (jszip viene con epub.js). */
 function sampleEpub(): Promise<ArrayBuffer> {
@@ -99,6 +105,18 @@ describe('EpubReaderComponent — posiciones que informa', () => {
     await changeFontSize(140);
 
     expect(reported.slice(moves)).toEqual([]);
+  });
+
+  it('tells which part of the book is on screen once it knows how long it is', async () => {
+    let last: ReadingProgress | undefined;
+    fixture.componentInstance.progressChange.subscribe((progress) => (last = progress));
+
+    await turnPage();
+
+    expect(last!.span!.to).toBeGreaterThan(last!.span!.from);
+    expect(last!.span!.to).toBeLessThanOrEqual(1);
+    expect(last!.atEnd).toBeFalse();
+    expect(last!.estimatedPages).toBeGreaterThan(0);
   });
 
   it('reports again when the reader moves after a new layout', async () => {

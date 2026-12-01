@@ -8,14 +8,24 @@ import com.mylibrary.dto.book.BookResponse;
 import com.mylibrary.dto.book.ShelfBookResponse;
 import com.mylibrary.dto.category.CategoryRequest;
 import com.mylibrary.dto.category.CategoryResponse;
+import com.mylibrary.dto.history.BookHistoryResponse;
+import com.mylibrary.dto.history.ReadRequest;
+import com.mylibrary.dto.history.ReadResponse;
+import com.mylibrary.dto.history.ReadingEventItem;
+import com.mylibrary.dto.history.ReadingEventResponse;
+import com.mylibrary.dto.history.ReadingEventsResponse;
 import com.mylibrary.dto.saga.SagaResponse;
 import com.mylibrary.dto.session.ReadingSessionResponse;
 import com.mylibrary.dto.session.ReadingSessionUpdateRequest;
+import com.mylibrary.dto.stats.ActivityResponse;
 import com.mylibrary.dto.stats.StatsResponse;
 import com.mylibrary.dto.user.ChangePasswordRequest;
 import com.mylibrary.dto.user.UpdateProfileRequest;
 import com.mylibrary.dto.user.UserResponse;
 import com.mylibrary.service.ebook.EbookOpenResult;
+import com.mylibrary.service.history.ActivityService;
+import com.mylibrary.service.history.ReadingEventService;
+import com.mylibrary.service.history.ReadingHistoryService;
 import com.mylibrary.service.storage.CoverImage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -23,6 +33,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -44,6 +55,9 @@ public class LibraryFacade {
     private final CoverService coverService;
     private final EbookService ebookService;
     private final UserService userService;
+    private final ReadingHistoryService historyService;
+    private final ReadingEventService eventService;
+    private final ActivityService activityService;
 
     // --- Books ---
 
@@ -87,6 +101,40 @@ public class LibraryFacade {
         return sessionService.update(userId, bookId, request);
     }
 
+    // --- Reading history ---
+
+    public BookHistoryResponse readingHistory(Long userId, Long bookId) {
+        return historyService.history(userId, bookId);
+    }
+
+    public ReadResponse addRead(Long userId, Long bookId, ReadRequest request) {
+        return historyService.add(userId, bookId, request);
+    }
+
+    public ReadResponse updateRead(Long userId, Long bookId, Long readId, ReadRequest request) {
+        return historyService.update(userId, bookId, readId, request);
+    }
+
+    public void deleteRead(Long userId, Long bookId, Long readId) {
+        historyService.delete(userId, bookId, readId);
+    }
+
+    public ReadingSessionResponse restartReading(Long userId, Long bookId, LocalDate localDate) {
+        return historyService.restart(userId, bookId, localDate);
+    }
+
+    public ReadingEventsResponse recordReading(Long userId, List<ReadingEventItem> events) {
+        return eventService.record(userId, events);
+    }
+
+    public List<ReadingEventResponse> readingEvents(Long userId, Long bookId) {
+        return eventService.list(userId, bookId);
+    }
+
+    public void deleteReadingEvent(Long userId, Long eventId) {
+        eventService.delete(userId, eventId);
+    }
+
     // --- Categories ---
 
     public List<CategoryResponse> listCategories(Long userId) {
@@ -115,6 +163,10 @@ public class LibraryFacade {
 
     public StatsResponse dashboard(Long userId) {
         return statsService.dashboard(userId);
+    }
+
+    public ActivityResponse activity(Long userId, LocalDate today) {
+        return activityService.activity(userId, today);
     }
 
     public byte[] exportCsv(Long userId) {

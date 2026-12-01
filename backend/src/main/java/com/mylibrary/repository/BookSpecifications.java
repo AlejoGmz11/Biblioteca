@@ -2,12 +2,17 @@ package com.mylibrary.repository;
 
 import com.mylibrary.domain.Book;
 import com.mylibrary.domain.BookType;
+import com.mylibrary.domain.PastRead;
 import com.mylibrary.domain.ReadingSession;
 import com.mylibrary.domain.ReadingStatus;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
@@ -28,17 +33,27 @@ public final class BookSpecifications {
     }
 
     /**
-     * Libros terminados cuya valoración redondea a {@code stars} (4,5 cuenta como 5),
+     * Libros leídos cuya valoración redondea a {@code stars} (4,5 cuenta como 5),
      * el mismo criterio que usa la distribución de valoraciones del panel.
      */
     public static Specification<Book> hasRating(int stars) {
         return (root, query, cb) -> {
             Join<Book, ReadingSession> session = sessionJoin(root);
             return cb.and(
-                    cb.equal(session.get("status"), ReadingStatus.FINISHED),
+                    hasCompletedRead(root, query, cb),
                     cb.greaterThanOrEqualTo(session.get("rating"), stars - 0.5),
                     cb.lessThan(session.get("rating"), stars + 0.5));
         };
+    }
+
+    /** Terminado ahora o con alguna lectura archivada. */
+    static Predicate hasCompletedRead(Root<Book> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Long> past = query.subquery(Long.class);
+        Root<PastRead> read = past.from(PastRead.class);
+        past.select(read.get("id")).where(cb.equal(read.get("book").get("id"), root.get("id")));
+        return cb.or(
+                cb.equal(sessionJoin(root).get("status"), ReadingStatus.FINISHED),
+                cb.exists(past));
     }
 
     public static Specification<Book> hasCategory(Long categoryId) {
@@ -86,11 +101,11 @@ public final class BookSpecifications {
                 for (BookOrder order : orders) {
                     // Primero los que tienen dato: al descender, Postgres pondría los NULL arriba
                     clauses.add(cb.asc(cb.<Integer>selectCase()
-                            .when(cb.isNull(order.field().value(root, cb)), 1)
+                            .when(cb.isNull(order.field().value(root, query, cb)), 1)
                             .otherwise(0)));
                     clauses.add(order.ascending()
-                            ? cb.asc(order.field().value(root, cb))
-                            : cb.desc(order.field().value(root, cb)));
+                            ? cb.asc(order.field().value(root, query, cb))
+                            : cb.desc(order.field().value(root, query, cb)));
                 }
                 clauses.add(cb.desc(root.get("id")));
                 query.orderBy(clauses);

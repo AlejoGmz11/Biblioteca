@@ -56,6 +56,14 @@ public class ReadingSession {
     @Column(name = "position_updated_at")
     private Instant positionUpdatedAt;
 
+    /** Número de la lectura actual: sube al volver a leer o al volver a Pendiente. */
+    @Column(name = "read_number", nullable = false)
+    @Builder.Default
+    private int readNumber = 1;
+
+    /** Avance de la lectura actual, de 0 a 1; null si no se sabe. */
+    private Double progress;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();

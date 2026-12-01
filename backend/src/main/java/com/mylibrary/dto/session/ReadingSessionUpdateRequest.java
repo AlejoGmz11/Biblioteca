@@ -44,7 +44,21 @@ public record ReadingSessionUpdateRequest(
         @PositiveOrZero(message = "La antigüedad de la posición no puede ser negativa")
         @Max(value = ReadingSessionUpdateRequest.MAX_POSITION_AGE_MS,
                 message = "La posición es demasiado antigua")
-        Long positionAgeMs
+        Long positionAgeMs,
+
+        /** Avance de 0 a 1. Si falta, se deduce de la página cuando el libro tiene páginas. */
+        @DecimalMin(value = "0", message = "El avance no puede ser negativo")
+        @DecimalMax(value = "1", message = "El avance no puede superar 1")
+        Double progress,
+
+        /** Lectura a la que pertenece la posición; la de una lectura ya cerrada se ignora. */
+        Integer readNumber,
+
+        /** Día local de quien envía el cambio, para fechas y avances. */
+        LocalDate localDate,
+
+        /** Avance cargado a mano: anota como leído lo que se avanzó (o corrige lo de ese día). */
+        Boolean countPages
 ) {
 
     /** Diez años: cota que evita desbordar el cálculo de fechas. */

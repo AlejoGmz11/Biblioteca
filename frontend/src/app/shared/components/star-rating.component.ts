@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, model, signal } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 
 /**
  * Valoración con estrellas en pasos de media estrella (0.5 a 5).
@@ -8,6 +9,7 @@ import { ChangeDetectionStrategy, Component, computed, input, model, signal } fr
 @Component({
   selector: 'app-star-rating',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DecimalPipe],
   template: `
     <div
       role="radiogroup"
@@ -38,7 +40,7 @@ import { ChangeDetectionStrategy, Component, computed, input, model, signal } fr
         </button>
       }
       <span class="sr-only" aria-live="polite">
-        {{ rating() ? 'Valoración: ' + rating() + ' de 5' : 'Sin valoración' }}
+        {{ rating() ? 'Valoración: ' + (rating() | number) + ' de 5' : 'Sin valoración' }}
       </span>
     </div>
   `

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { RouterLink } from '@angular/router';
 import { Book } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
+import { currentPageOf, readingPercent } from '../../core/utils/reading-progress';
 import { ReadingStatusLabelPipe } from '../pipes/reading-status-label.pipe';
 import { StarRatingComponent } from './star-rating.component';
 import { IconComponent } from './icon.component';
@@ -90,8 +91,12 @@ const COVER_GRADIENTS: [string, string][] = [
           <!-- Reading progress text -->
           @if (status() === 'READING' && progressPct() !== null) {
             <p class="mt-auto pt-2 text-xs text-slate-400 dark:text-slate-500">
-              Pág. {{ book().session!.currentPage }} / {{ book().pages }}
-              <span class="text-toffee-brown font-medium"> · {{ progressPct() }}%</span>
+              @if (page(); as p) {
+                Pág. {{ p }} / {{ book().pages }}
+                <span class="text-toffee-brown font-medium"> · {{ progressPct() }}&nbsp;%</span>
+              } @else {
+                <span class="text-toffee-brown font-medium">{{ progressPct() }}&nbsp;% leído</span>
+              }
             </p>
           }
 
@@ -140,13 +145,9 @@ export class BookCardComponent {
   protected readonly cover = computed(() => this.bookService.coverUrl(this.book()));
   protected readonly status = computed(() => this.book().session?.status ?? 'PENDING');
 
-  protected readonly progressPct = computed((): number | null => {
-    const b = this.book();
-    const cur = b.session?.currentPage;
-    const total = b.pages;
-    if (!cur || !total || total <= 0) return null;
-    return Math.min(100, Math.round((cur / total) * 100));
-  });
+  /** null mientras no haya avance que mostrar. */
+  protected readonly progressPct = computed(() => readingPercent(this.book()) || null);
+  protected readonly page = computed(() => currentPageOf(this.book()));
 
   protected readonly gradient = computed((): [string, string] => {
     let hash = 0;

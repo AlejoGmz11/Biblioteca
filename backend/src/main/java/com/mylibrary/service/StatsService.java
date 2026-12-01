@@ -1,10 +1,12 @@
 package com.mylibrary.service;
 
-import com.mylibrary.domain.ReadingSession;
+import com.mylibrary.domain.Book;
 import com.mylibrary.domain.ReadingStatus;
 import com.mylibrary.dto.stats.StatsResponse;
 import com.mylibrary.repository.BookRepository;
 import com.mylibrary.repository.ReadingSessionRepository;
+import com.mylibrary.service.history.ReadingHistoryService;
+import com.mylibrary.service.history.ReadingHistoryService.CompletedRead;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/** Estadísticas del panel, sobre las lecturas completadas: las releídas cuentan cada vez. */
 @Service
 @RequiredArgsConstructor
 public class StatsService {
@@ -28,6 +31,7 @@ public class StatsService {
 
     private final BookRepository bookRepository;
     private final ReadingSessionRepository sessionRepository;
+    private final ReadingHistoryService history;
 
     @Transactional(readOnly = true)
     public StatsResponse dashboard(Long userId) {
@@ -36,58 +40,70 @@ public class StatsService {
             byStatus.put(status.name(), sessionRepository.countByUserIdAndStatus(userId, status));
         }
 
-        List<ReadingSession> finished =
-                sessionRepository.findAllByUserIdAndStatus(userId, ReadingStatus.FINISHED);
+        List<CompletedRead> reads = history.completedReads(userId);
 
         return StatsResponse.builder()
                 .totalBooks(bookRepository.countByUserId(userId))
                 .booksByStatus(byStatus)
-                .totalPagesRead(sessionRepository.sumPagesRead(userId))
-                .booksPerMonth(booksPerMonth(finished))
-                .pagesPerMonth(pagesPerMonth(finished))
-                .avgDaysPerBook(avgDaysPerBook(finished))
-                .ratingDistribution(ratingDistribution(finished))
-                .activityDays(activityDays(finished))
-                .booksFinishedThisYear(booksFinishedThisYear(finished))
-                .recentlyFinished(recentlyFinished(finished))
+                .totalPagesRead(totalPagesRead(reads))
+                .booksPerMonth(booksPerMonth(reads))
+                .pagesPerMonth(pagesPerMonth(reads))
+                .avgDaysPerBook(avgDaysPerBook(reads))
+                .ratingDistribution(ratingDistribution(reads))
+                .activityDays(activityDays(reads))
+                .booksFinishedThisYear(booksFinishedThisYear(reads))
+                .recentlyFinished(recentlyFinished(reads))
                 .build();
     }
 
-    /** Los más recientes primero; sin fecha de fin al final y, a igual fecha, el último añadido. */
-    private List<StatsResponse.RecentBook> recentlyFinished(List<ReadingSession> finished) {
-        Comparator<ReadingSession> newestFirst = Comparator
-                .comparing(ReadingSession::getEndDate, Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
-                .thenComparing(ReadingSession::getId, Comparator.<Long>reverseOrder());
+    private long totalPagesRead(List<CompletedRead> reads) {
+        return reads.stream()
+                .map(r -> r.book().getPages())
+                .filter(Objects::nonNull)
+                .mapToLong(Integer::longValue)
+                .sum();
+    }
 
-        return finished.stream()
+    /**
+     * Cada libro una vez, con su última lectura. Los más recientes primero; sin fecha
+     * de fin al final y, a igual fecha, el último añadido.
+     */
+    private List<StatsResponse.RecentBook> recentlyFinished(List<CompletedRead> reads) {
+        Comparator<CompletedRead> newestFirst = Comparator
+                .comparing(CompletedRead::endDate, Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
+                .thenComparing(r -> r.book().getSession().getId(), Comparator.<Long>reverseOrder());
+
+        Set<Long> seen = new HashSet<>();
+        return reads.stream()
                 .sorted(newestFirst)
+                .filter(r -> seen.add(r.book().getId()))
                 .limit(RECENT_FINISHED)
-                .map(s -> StatsResponse.RecentBook.builder()
-                        .bookId(s.getBook().getId())
-                        .title(s.getBook().getTitle())
-                        .author(s.getBook().getAuthor())
-                        .imageUrl(s.getBook().getImageUrl())
-                        .imagePath(s.getBook().getImagePath())
-                        .endDate(s.getEndDate())
-                        .rating(s.getRating())
+                .map(r -> StatsResponse.RecentBook.builder()
+                        .bookId(r.book().getId())
+                        .title(r.book().getTitle())
+                        .author(r.book().getAuthor())
+                        .imageUrl(r.book().getImageUrl())
+                        .imagePath(r.book().getImagePath())
+                        .endDate(r.endDate())
+                        .rating(r.rating())
                         .build())
                 .toList();
     }
 
-    private List<StatsResponse.MonthCount> booksPerMonth(List<ReadingSession> finished) {
-        Map<YearMonth, Long> counts = finished.stream()
-                .filter(s -> s.getEndDate() != null)
-                .collect(Collectors.groupingBy(s -> YearMonth.from(s.getEndDate()), Collectors.counting()));
+    private List<StatsResponse.MonthCount> booksPerMonth(List<CompletedRead> reads) {
+        Map<YearMonth, Long> counts = reads.stream()
+                .filter(r -> r.endDate() != null)
+                .collect(Collectors.groupingBy(r -> YearMonth.from(r.endDate()), Collectors.counting()));
 
         return buildMonthSlots(counts);
     }
 
-    private List<StatsResponse.MonthCount> pagesPerMonth(List<ReadingSession> finished) {
-        Map<YearMonth, Long> counts = finished.stream()
-                .filter(s -> s.getEndDate() != null && s.getBook().getPages() != null)
+    private List<StatsResponse.MonthCount> pagesPerMonth(List<CompletedRead> reads) {
+        Map<YearMonth, Long> counts = reads.stream()
+                .filter(r -> r.endDate() != null && r.book().getPages() != null)
                 .collect(Collectors.groupingBy(
-                        s -> YearMonth.from(s.getEndDate()),
-                        Collectors.summingLong(s -> s.getBook().getPages())
+                        r -> YearMonth.from(r.endDate()),
+                        Collectors.summingLong(r -> r.book().getPages())
                 ));
 
         return buildMonthSlots(counts);
@@ -106,11 +122,16 @@ public class StatsService {
         return result;
     }
 
-    private Map<Integer, Long> ratingDistribution(List<ReadingSession> finished) {
+    /** Cada libro leído una vez, con su valoración actual. */
+    private Map<Integer, Long> ratingDistribution(List<CompletedRead> reads) {
         Map<Integer, Long> dist = new LinkedHashMap<>();
         for (int i = 1; i <= 5; i++) dist.put(i, 0L);
-        finished.stream()
-                .filter(s -> s.getRating() != null)
+        Set<Long> seen = new HashSet<>();
+        reads.stream()
+                .map(CompletedRead::book)
+                .filter(book -> seen.add(book.getId()))
+                .map(Book::getSession)
+                .filter(s -> s != null && s.getRating() != null)
                 .forEach(s -> {
                     int star = (int) Math.round(s.getRating());
                     star = Math.max(1, Math.min(5, star));
@@ -119,13 +140,13 @@ public class StatsService {
         return dist;
     }
 
-    private List<StatsResponse.DayCount> activityDays(List<ReadingSession> finished) {
+    private List<StatsResponse.DayCount> activityDays(List<CompletedRead> reads) {
         LocalDate today = LocalDate.now();
         LocalDate from  = today.minusDays(DAYS_BACK - 1);
 
-        Map<LocalDate, Long> counts = finished.stream()
-                .filter(s -> s.getEndDate() != null && !s.getEndDate().isBefore(from))
-                .collect(Collectors.groupingBy(ReadingSession::getEndDate, Collectors.counting()));
+        Map<LocalDate, Long> counts = reads.stream()
+                .filter(r -> r.endDate() != null && !r.endDate().isBefore(from))
+                .collect(Collectors.groupingBy(CompletedRead::endDate, Collectors.counting()));
 
         List<StatsResponse.DayCount> result = new ArrayList<>(DAYS_BACK);
         for (long i = DAYS_BACK - 1; i >= 0; i--) {
@@ -138,17 +159,17 @@ public class StatsService {
         return result;
     }
 
-    private long booksFinishedThisYear(List<ReadingSession> finished) {
+    private long booksFinishedThisYear(List<CompletedRead> reads) {
         int year = LocalDate.now().getYear();
-        return finished.stream()
-                .filter(s -> s.getEndDate() != null && s.getEndDate().getYear() == year)
+        return reads.stream()
+                .filter(r -> r.endDate() != null && r.endDate().getYear() == year)
                 .count();
     }
 
-    private double avgDaysPerBook(List<ReadingSession> finished) {
-        return finished.stream()
-                .filter(s -> s.getStartDate() != null && s.getEndDate() != null)
-                .mapToLong(s -> ChronoUnit.DAYS.between(s.getStartDate(), s.getEndDate()) + 1)
+    private double avgDaysPerBook(List<CompletedRead> reads) {
+        return reads.stream()
+                .filter(r -> r.startDate() != null && r.endDate() != null)
+                .mapToLong(r -> ChronoUnit.DAYS.between(r.startDate(), r.endDate()) + 1)
                 .average()
                 .orElse(0.0);
     }

@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { BookDetailPage } from './book-detail.page';
 import { environment } from '../../../environments/environment';
 import { Book, ReadingSession } from '../../core/models';
+import { localDay } from '../../core/utils/local-date';
 
 function mockSession(overrides: Partial<ReadingSession> = {}): ReadingSession {
   return {
@@ -57,6 +58,26 @@ describe('BookDetailPage', () => {
   const root = () => fixture.nativeElement as HTMLElement;
   const text = () => root().textContent ?? '';
   const byLabel = (label: string) => root().querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+  const button = (label: string) =>
+    Array.from(root().querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
+
+  /** Responde el diálogo abierto. */
+  function choose(label: string): void {
+    fixture.detectChanges();
+    const dialog = root().querySelector('[role="alertdialog"]')!;
+    Array.from(dialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === label)!
+      .click();
+    fixture.detectChanges();
+  }
+
+  /** Escribe en un campo y lo confirma, como al salir de él. */
+  function type(selector: string, value: string): void {
+    const input = root().querySelector(selector) as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
 
   function loadBook(book: Book): void {
     fixture.componentRef.setInput('id', String(book.id));
@@ -116,11 +137,107 @@ describe('BookDetailPage', () => {
 
       const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
       expect(req.request.method).toBe('PATCH');
-      expect(req.request.body).toEqual({ currentPage: 151 });
+      expect(req.request.body).toEqual({ currentPage: 151, countPages: true, localDate: localDay() });
       req.flush(envelope(mockSession({ status: 'READING', currentPage: 151 })));
       fixture.detectChanges();
 
       expect(text()).toContain('pág. 151 de 300');
+    });
+
+    it('asks whether the first progress of a read counts as read', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'READING' }) }));
+
+      type('#current-page', '120');
+      httpMock.expectNone(`${environment.apiUrl}/books/1/session`);
+      choose('Solo marcar por dónde voy');
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
+      expect(req.request.body).toEqual({ currentPage: 120, countPages: false, localDate: localDay() });
+      req.flush(envelope(mockSession({ status: 'READING', currentPage: 120, progress: 0.4 })));
+    });
+
+    it('tracks books without pages by percentage', () => {
+      loadBook(
+        mockBook(1, 'Dune', {
+          pages: null,
+          type: 'AUDIOBOOK',
+          session: mockSession({ status: 'READING', progress: 0.2 })
+        })
+      );
+
+      expect(text()).toContain('Actualizar avance');
+      type('#current-percent', '35');
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
+      expect(req.request.body).toEqual({ progress: 0.35, countPages: true, localDate: localDay() });
+      req.flush(envelope(mockSession({ status: 'READING', progress: 0.35 })));
+      fixture.detectChanges();
+
+      expect(text()).toContain('Te queda el 65 %');
+    });
+
+    it('offers to add what was left when finishing', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'READING', currentPage: 150 }) }));
+
+      button('Terminado').click();
+      choose('Sí, sumarlo');
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
+      expect(req.request.body).toEqual({ status: 'FINISHED', countPages: true, localDate: localDay() });
+      req.flush(envelope(mockSession({ status: 'FINISHED', currentPage: 150, progress: 1 })));
+    });
+
+    it('asks whether a finished book is read again or was marked by mistake', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'FINISHED', endDate: '2026-02-01' }) }));
+
+      button('Leyendo').click();
+      choose('Volver a leer');
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/reads/restart`);
+      expect(req.request.body).toEqual({ localDate: localDay() });
+      req.flush(envelope(mockSession({ status: 'READING', readNumber: 2, progress: 0 })));
+      fixture.detectChanges();
+
+      expect(root().querySelector('#current-page')).not.toBeNull();
+    });
+
+    it('confirms before moving a book back to pending, and allows cancelling', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'READING' }) }));
+
+      button('Pendiente').click();
+      choose('Cancelar');
+      httpMock.expectNone(`${environment.apiUrl}/books/1/session`);
+
+      button('Pendiente').click();
+      choose('Pasar a pendiente');
+
+      const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
+      expect(req.request.body).toEqual({ status: 'PENDING', localDate: localDay() });
+      req.flush(envelope(mockSession()));
+    });
+
+    it('loads the history only when it is opened', () => {
+      loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'READING', readNumber: 2 }) }));
+
+      button('Ver historial').click();
+
+      httpMock.expectOne(`${environment.apiUrl}/books/1/reads`).flush(
+        envelope({
+          currentReadNumber: 2,
+          reads: [
+            { id: 7, current: false, startDate: '2025-01-02', endDate: '2025-02-03', rating: 4, notes: 'Primera vez' }
+          ]
+        })
+      );
+      httpMock.expectOne(`${environment.apiUrl}/books/1/reading-events`).flush(
+        envelope([
+          { id: 3, bookId: 1, readNumber: 2, day: '2026-11-30', from: 0.1, to: 0.2, pages: 30, source: 'READER' }
+        ])
+      );
+      fixture.detectChanges();
+
+      expect(text()).toContain('Primera vez');
+      expect(text()).toContain('30 págs.');
     });
 
     it('does not step past the last page', () => {
@@ -140,7 +257,7 @@ describe('BookDetailPage', () => {
       start!.click();
 
       const req = httpMock.expectOne(`${environment.apiUrl}/books/1/session`);
-      expect(req.request.body).toEqual({ status: 'READING' });
+      expect(req.request.body).toEqual({ status: 'READING', localDate: localDay() });
       req.flush(envelope(mockSession({ status: 'READING', currentPage: 0 })));
       fixture.detectChanges();
 

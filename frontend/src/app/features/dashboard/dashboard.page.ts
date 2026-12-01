@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  LOCALE_ID,
   afterNextRender,
   computed,
   effect,
@@ -14,14 +15,18 @@ import {
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { Book, Stats } from '../../core/models';
+import { Activity, Book, Stats } from '../../core/models';
 import { StatsService } from '../../core/services/stats.service';
 import { BookService } from '../../core/services/book.service';
 import { AuthService } from '../../core/services/auth.service';
 import { SeoService } from '../../core/services/seo.service';
+import { ReadingHistoryService } from '../../core/services/reading-history.service';
+import { spanishDate } from '../../core/utils/local-date';
+import { currentPageOf, readingPercent } from '../../core/utils/reading-progress';
 import { StatCardComponent } from '../../shared/components/stat-card.component';
 import { IconComponent } from '../../shared/components/icon.component';
 import { ThemeService } from '../../core/services/theme.service';
+import { ReadingActivityComponent } from './reading-activity.component';
 
 /** Tope de libros en «Leyendo ahora»; el grid los reparte en filas de 4. */
 const READING_NOW_LIMIT = 48;
@@ -35,7 +40,7 @@ interface ChartTheme {
   /** Pendiente, Leyendo, Terminado. */
   status: [string, string, string];
   statusBorder: string;
-  /** Sin actividad, 1, 2, 3+ libros. */
+  /** Mapa de actividad: de sin actividad a la mayor. */
   heat: [string, string, string, string];
 }
 
@@ -64,12 +69,10 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
   }
 };
 
-const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
-
 @Component({
   selector: 'app-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DecimalPipe, RouterLink, StatCardComponent, IconComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, StatCardComponent, IconComponent, ReadingActivityComponent],
   template: `
     <section aria-labelledby="dashboard-title">
       <!-- Hero con fotografía de biblioteca -->
@@ -144,26 +147,34 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-semibold">{{ book.title }}</p>
                   <p class="truncate text-xs text-slate-500 dark:text-slate-400 mb-2">{{ book.author }}</p>
+                  @let percent = readingPercent(book);
                   <div
                     class="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
                     role="progressbar"
-                    [attr.aria-valuenow]="readingProgress(book)"
+                    [attr.aria-label]="'Progreso de ' + book.title"
+                    [attr.aria-valuenow]="percent ?? 0"
                     aria-valuemin="0"
                     aria-valuemax="100"
                   >
                     <div
                       class="h-full rounded-full bg-primary-500 transition-[width]"
-                      [style.width.%]="readingProgress(book)"
+                      [style.width.%]="percent ?? 0"
                     ></div>
                   </div>
                   <div class="mt-1 flex justify-between text-[10px] text-slate-400 dark:text-slate-500">
-                    @if (book.session?.currentPage && book.pages) {
-                      <span>pág. {{ book.session!.currentPage }} / {{ book.pages }}</span>
-                      <span>{{ readingProgress(book) }}%</span>
+                    @if (percent !== null) {
+                      @let page = currentPageOf(book);
+                      <span>{{ page ? 'pág. ' + page + ' / ' + book.pages : 'En curso' }}</span>
+                      <span>{{ percent }}&nbsp;%</span>
                     } @else {
                       <span>En curso</span>
                     }
                   </div>
+                  @if (estimatedFinish().get(book.id); as finish) {
+                    <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      A este ritmo lo terminás el {{ finish }}
+                    </p>
+                  }
                 </div>
               </a>
             }
@@ -213,7 +224,7 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                     [attr.aria-valuenow]="goalPercent(s)"
                     aria-valuemin="0"
                     aria-valuemax="100"
-                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + '%'"
+                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + ' %'"
                   >
                     <div
                       class="h-full rounded-full bg-primary-500 transition-[width] duration-700"
@@ -221,7 +232,7 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                     ></div>
                   </div>
                   <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">
-                    {{ goalPercent(s) }}% completado · {{ goalStatus(s) }}
+                    {{ goalPercent(s) }}&nbsp;% completado · {{ goalStatus(s) }}
                   </p>
                 </div>
                 <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-700 dark:bg-primary-900/50 dark:text-primary-300" aria-hidden="true">
@@ -338,36 +349,14 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
             </section>
           </div>
 
-          <!-- Fila 3: heatmap anual -->
-          <section class="card mt-6 p-6" aria-label="Actividad de lectura anual">
-            <h2 class="mb-4 flex items-center gap-2 font-semibold">
-              <span class="text-primary-600 dark:text-primary-400" aria-hidden="true">
-                <app-icon name="calendar" [size]="18" />
-              </span>
-              Actividad anual
-            </h2>
-            <div class="overflow-x-auto">
-              <div
-                #heatmapContainer
-                class="grid gap-[3px]"
-                role="img"
-                aria-label="Mapa de calor de actividad de lectura en los últimos 365 días"
-              ></div>
-            </div>
-            <div class="mt-3 flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500">
-              <span>Menos</span>
-              <div class="flex gap-1">
-                @for (lvl of heatLevels(); track lvl.label) {
-                  <div
-                    class="h-3 w-3 rounded-sm"
-                    [style.background-color]="lvl.color"
-                    [attr.aria-label]="lvl.label"
-                  ></div>
-                }
-              </div>
-              <span>Más</span>
-            </div>
-          </section>
+          <!-- Fila 3: mapa de actividad anual -->
+          <app-reading-activity
+            class="mt-6"
+            [finishedByDay]="s.activityDays"
+            [activity]="activity()"
+            [failed]="activityFailed()"
+            [colors]="heatColors()"
+          />
         } @else {
           <!-- Estado vacío temático -->
           <div class="card mt-6 grid grid-cols-1 overflow-hidden sm:grid-cols-2">
@@ -420,7 +409,7 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                     [attr.aria-valuenow]="goalPercent(s)"
                     aria-valuemin="0"
                     aria-valuemax="100"
-                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + '%'"
+                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + ' %'"
                   >
                     <div
                       class="h-full rounded-full bg-primary-500 transition-[width] duration-700"
@@ -428,7 +417,7 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                     ></div>
                   </div>
                   <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">
-                    {{ goalPercent(s) }}% completado · {{ goalStatus(s) }}
+                    {{ goalPercent(s) }}&nbsp;% completado · {{ goalStatus(s) }}
                   </p>
                 </div>
               } @else {
@@ -482,7 +471,7 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
                             <span>Sin valorar</span>
                           }
                           @if (book.endDate) {
-                            <span class="tabular-nums">{{ book.endDate | date: 'dd MMM yyyy' }}</span>
+                            <span class="tabular-nums">{{ book.endDate | date: 'mediumDate' }}</span>
                           }
                         </p>
                       </div>
@@ -541,10 +530,12 @@ const HEAT_LABELS = ['Sin actividad', '1 libro', '2 libros', '3+ libros'];
 })
 export class DashboardPage {
   private readonly statsService = inject(StatsService);
+  private readonly history = inject(ReadingHistoryService);
   protected readonly bookService = inject(BookService);
   private readonly authService = inject(AuthService);
   private readonly theme = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly locale = inject(LOCALE_ID);
 
   protected readonly stats = signal<Stats | null>(null);
   protected readonly readingBooks = signal<Book[]>([]);
@@ -557,9 +548,16 @@ export class DashboardPage {
     () => CHART_THEMES[this.theme.darkMode() ? 'dark' : 'light']
   );
 
-  protected readonly heatLevels = computed(() =>
-    this.chartTheme().heat.map((color, i) => ({ label: HEAT_LABELS[i], color }))
+  protected readonly heatColors = computed(() => this.chartTheme().heat);
+
+  /** Páginas por día, racha y ritmo: llegan aparte, y si fallan el panel sigue. */
+  protected readonly activity = signal<Activity | null>(null);
+  protected readonly activityFailed = signal(false);
+  protected readonly estimatedFinish = computed(
+    () => new Map(this.activity()?.paces.map((pace) => [pace.bookId, spanishDate(pace.estimatedFinish)]))
   );
+  protected readonly readingPercent = readingPercent;
+  protected readonly currentPageOf = currentPageOf;
 
   /** Filas de 5★ a 1★ con su conteo y el ancho de barra relativo a la más larga. */
   protected readonly ratingRows = computed(() => {
@@ -582,7 +580,6 @@ export class DashboardPage {
   private readonly monthlyChart   = viewChild<ElementRef<HTMLCanvasElement>>('monthlyChart');
   private readonly pagesChart     = viewChild<ElementRef<HTMLCanvasElement>>('pagesChart');
   private readonly statusChart    = viewChild<ElementRef<HTMLCanvasElement>>('statusChart');
-  private readonly heatmapContainer = viewChild<ElementRef<HTMLDivElement>>('heatmapContainer');
 
   private charts: { destroy(): void }[] = [];
   /** Descarta renders viejos si el tema cambia mientras se carga chart.js. */
@@ -619,13 +616,6 @@ export class DashboardPage {
     this.loadStats();
   }
 
-  protected readingProgress(book: Book): number {
-    const current = book.session?.currentPage;
-    const total = book.pages;
-    if (!current || !total) return 0;
-    return Math.min(100, Math.round((current / total) * 100));
-  }
-
   protected goalPercent(s: Stats): number {
     const goal = this.readingGoal();
     if (!goal) return 0;
@@ -651,8 +641,17 @@ export class DashboardPage {
         this.stats.set(stats);
         this.readingBooks.set(reading.content);
         setTimeout(() => void this.renderCharts(stats));
+        if (stats.totalBooks > 0) this.loadActivity();
       },
       error: () => this.loadError.set(true)
+    });
+  }
+
+  private loadActivity(): void {
+    this.activityFailed.set(false);
+    this.history.activity().subscribe({
+      next: (activity) => this.activity.set(activity),
+      error: () => this.activityFailed.set(true)
     });
   }
 
@@ -660,7 +659,6 @@ export class DashboardPage {
     const monthly  = this.monthlyChart()?.nativeElement;
     const pages    = this.pagesChart()?.nativeElement;
     const status   = this.statusChart()?.nativeElement;
-    const heatmap  = this.heatmapContainer()?.nativeElement;
 
     if (!monthly || !status) return;
 
@@ -668,6 +666,8 @@ export class DashboardPage {
     const { Chart } = await import('chart.js/auto');
     if (token !== this.renderToken) return;
     this.destroyCharts();
+    // Chart.js formatea ejes y etiquetas con el idioma del navegador si no se le dice otro
+    Chart.defaults.locale = this.locale;
 
     const colors = this.chartTheme();
     const gridColor = colors.grid;
@@ -754,65 +754,5 @@ export class DashboardPage {
       }
     });
     this.charts.push(doughnut);
-
-    // --- Heatmap: actividad anual ---
-    if (heatmap && stats.activityDays) {
-      this.renderHeatmap(heatmap, stats.activityDays, colors.heat);
-    }
-  }
-
-  private renderHeatmap(
-    container: HTMLDivElement,
-    days: { date: string; count: number }[],
-    colors: readonly string[]
-  ): void {
-    const cellSize = 12;
-    const gap = 3;
-
-    // Group by week (columns), starting on Monday
-    const weeks: { date: string; count: number }[][] = [];
-    let week: { date: string; count: number }[] = [];
-
-    const firstDay = new Date(days[0].date);
-    const startOffset = (firstDay.getDay() + 6) % 7; // 0 = Mon
-    for (let i = 0; i < startOffset; i++) week.push({ date: '', count: -1 });
-
-    for (const day of days) {
-      week.push(day);
-      if (week.length === 7) {
-        weeks.push(week);
-        week = [];
-      }
-    }
-    if (week.length) {
-      while (week.length < 7) week.push({ date: '', count: -1 });
-      weeks.push(week);
-    }
-
-    container.style.gridTemplateColumns = `repeat(${weeks.length}, ${cellSize}px)`;
-    container.style.gridTemplateRows    = `repeat(7, ${cellSize}px)`;
-    container.innerHTML = '';
-
-    for (let col = 0; col < weeks.length; col++) {
-      for (let row = 0; row < 7; row++) {
-        const cell = document.createElement('div');
-        cell.style.width  = `${cellSize}px`;
-        cell.style.height = `${cellSize}px`;
-        cell.style.borderRadius = '2px';
-        cell.style.gridColumn = `${col + 1}`;
-        cell.style.gridRow    = `${row + 1}`;
-
-        const d = weeks[col][row];
-        if (!d || d.count < 0) {
-          cell.style.background = 'transparent';
-        } else {
-          const lvl = d.count === 0 ? 0 : d.count === 1 ? 1 : d.count === 2 ? 2 : 3;
-          cell.style.background = colors[lvl];
-          if (d.date) cell.title = `${d.date}: ${d.count} libro${d.count !== 1 ? 's' : ''}`;
-        }
-
-        container.appendChild(cell);
-      }
-    }
   }
 }

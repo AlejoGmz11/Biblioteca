@@ -4,8 +4,10 @@ import com.mylibrary.domain.*;
 import com.mylibrary.dto.session.ReadingSessionResponse;
 import com.mylibrary.dto.session.ReadingSessionUpdateRequest;
 import com.mylibrary.event.ReadingStatusChangedEvent;
+import com.mylibrary.exception.BadRequestException;
 import com.mylibrary.mapper.ReadingSessionMapper;
 import com.mylibrary.repository.ReadingSessionRepository;
+import com.mylibrary.service.history.ReadingEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +24,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -35,6 +38,8 @@ class ReadingSessionServiceTest {
     private ReadingSessionMapper sessionMapper;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private ReadingEventService readingEvents;
 
     @InjectMocks
     private ReadingSessionService service;
@@ -188,5 +193,148 @@ class ReadingSessionServiceTest {
 
         assertThat(session.getNotes()).isEqualTo("Muy bueno");
         verify(eventPublisher, never()).publishEvent(any(ReadingStatusChangedEvent.class));
+    }
+
+    @Test
+    void finishingCompletesTheProgressWithoutRecordingPages() {
+        session.setStatus(ReadingStatus.READING);
+        session.setProgress(0.4);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().status(ReadingStatus.FINISHED).build());
+
+        assertThat(session.getProgress()).isEqualTo(1.0);
+        verifyNoInteractions(readingEvents);
+    }
+
+    @Test
+    void finishingCanRecordWhatWasLeft() {
+        session.setStatus(ReadingStatus.READING);
+        session.setProgress(0.4);
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder()
+                .status(ReadingStatus.FINISHED).countPages(true).localDate(yesterday).build());
+
+        assertThat(session.getEndDate()).isEqualTo(yesterday);
+        verify(readingEvents).recordManual(session, 0.4, 1.0, yesterday);
+    }
+
+    @Test
+    void backToPendingStartsANewRead() {
+        session.setStatus(ReadingStatus.FINISHED);
+        session.setEbookLocation("epubcfi(/6/8!/4/2)");
+        session.setProgress(1.0);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().status(ReadingStatus.PENDING).build());
+
+        assertThat(session.getReadNumber()).isEqualTo(2);
+        assertThat(session.getEbookLocation()).isNull();
+        assertThat(session.getProgress()).isNull();
+    }
+
+    @Test
+    void correctingAMistakenFinishKeepsTheSameRead() {
+        pages(200);
+        session.setStatus(ReadingStatus.FINISHED);
+        session.setStartDate(LocalDate.now().minusDays(9));
+        session.setEndDate(LocalDate.now().minusDays(1));
+        session.setCurrentPage(50);
+        session.setProgress(1.0);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().status(ReadingStatus.READING).build());
+
+        assertThat(session.getEndDate()).isNull();
+        assertThat(session.getStartDate()).isEqualTo(LocalDate.now().minusDays(9));
+        assertThat(session.getProgress()).isEqualTo(0.25);
+        assertThat(session.getReadNumber()).isEqualTo(1);
+        // Lo anotado a mano aquel día por encima de la página se descuenta
+        verify(readingEvents).recordManual(session, 1.0, 0.25, LocalDate.now().minusDays(1));
+    }
+
+    @Test
+    void progressComesFromThePageWhenTheBookHasPages() {
+        pages(300);
+        session.setStatus(ReadingStatus.READING);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().currentPage(75).build());
+
+        assertThat(session.getProgress()).isEqualTo(0.25);
+    }
+
+    @Test
+    void theReaderProgressWinsOverThePage() {
+        pages(300);
+        session.setStatus(ReadingStatus.READING);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().currentPage(75).progress(0.31).build());
+
+        assertThat(session.getProgress()).isEqualTo(0.31);
+    }
+
+    @Test
+    void browsingAFinishedBookKeepsItComplete() {
+        pages(300);
+        session.setStatus(ReadingStatus.FINISHED);
+        session.setProgress(1.0);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().currentPage(12).build());
+
+        assertThat(session.getCurrentPage()).isEqualTo(12);
+        assertThat(session.getProgress()).isEqualTo(1.0);
+    }
+
+    @Test
+    void positionFromAPreviousReadIsIgnored() {
+        session.setStatus(ReadingStatus.READING);
+        session.setReadNumber(2);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder()
+                .currentPage(200).readNumber(1).countPages(true).build());
+
+        assertThat(session.getCurrentPage()).isNull();
+        verifyNoInteractions(readingEvents);
+    }
+
+    @Test
+    void manualProgressIsRecordedFromThePreviousOne() {
+        pages(100);
+        session.setStatus(ReadingStatus.READING);
+        session.setProgress(0.2);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().currentPage(35).countPages(true).build());
+
+        verify(readingEvents).recordManual(session, 0.2, 0.35, LocalDate.now());
+    }
+
+    @Test
+    void onlyMarkingThePositionRecordsNothing() {
+        pages(100);
+        session.setStatus(ReadingStatus.READING);
+
+        service.update(1L, 10L, ReadingSessionUpdateRequest.builder().currentPage(35).countPages(false).build());
+
+        assertThat(session.getProgress()).isEqualTo(0.35);
+        verifyNoInteractions(readingEvents);
+    }
+
+    @Test
+    void datesFarFromTodayAreRejected() {
+        ReadingSessionUpdateRequest request = ReadingSessionUpdateRequest.builder()
+                .status(ReadingStatus.READING).localDate(LocalDate.now().plusDays(3)).build();
+
+        assertThatThrownBy(() -> service.update(1L, 10L, request)).isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void endDateBeforeTheStartIsRejected() {
+        session.setStartDate(LocalDate.now());
+        ReadingSessionUpdateRequest request = ReadingSessionUpdateRequest.builder()
+                .endDate(LocalDate.now().minusDays(1)).build();
+
+        assertThatThrownBy(() -> service.update(1L, 10L, request)).isInstanceOf(BadRequestException.class);
+    }
+
+    private void pages(int pages) {
+        session.getBook().setPages(pages);
     }
 }
