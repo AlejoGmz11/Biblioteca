@@ -93,9 +93,9 @@ const COVER_GRADIENTS: [string, string][] = [
             <p class="mt-auto pt-2 text-xs text-slate-400 dark:text-slate-500">
               @if (page(); as p) {
                 Pág. {{ p }} / {{ book().pages }}
-                <span class="text-toffee-brown font-medium"> · {{ progressPct() }}%</span>
+                <span class="text-toffee-brown font-medium"> · {{ progressPct() }}&nbsp;%</span>
               } @else {
-                <span class="text-toffee-brown font-medium">{{ progressPct() }}% leído</span>
+                <span class="text-toffee-brown font-medium">{{ progressPct() }}&nbsp;% leído</span>
               }
             </p>
           }

@@ -190,13 +190,13 @@ const QUESTIONS: Record<Question['kind'], { title: string; message: string; choi
                 @if (session.startDate) {
                   <div class="min-w-28 flex-1 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
                     <p class="text-xs text-slate-400">Inicio</p>
-                    <p class="font-semibold tabular-nums">{{ session.startDate | date:'dd MMM yyyy' }}</p>
+                    <p class="font-semibold tabular-nums">{{ session.startDate | date:'mediumDate' }}</p>
                   </div>
                 }
                 @if (session.endDate) {
                   <div class="min-w-28 flex-1 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
                     <p class="text-xs text-slate-400">Fin</p>
-                    <p class="font-semibold tabular-nums">{{ session.endDate | date:'dd MMM yyyy' }}</p>
+                    <p class="font-semibold tabular-nums">{{ session.endDate | date:'mediumDate' }}</p>
                   </div>
                 }
                 @if (days !== null) {

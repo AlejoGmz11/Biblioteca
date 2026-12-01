@@ -8,7 +8,7 @@ export function saveBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** Tamaño legible: 1.5 MB, 820 KB… */
+/** Tamaño legible: 1,5 MB, 820 KB… */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || bytes < 0) {
     return '';
@@ -19,5 +19,6 @@ export function formatBytes(bytes: number | null | undefined): string {
   if (bytes < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(0)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const megabytes = bytes / (1024 * 1024);
+  return `${megabytes.toLocaleString('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }

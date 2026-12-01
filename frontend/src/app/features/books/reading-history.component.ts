@@ -93,11 +93,11 @@ function byDay(events: ReadingEvent[]): DayEvents[] {
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <p class="font-medium tabular-nums">
                         @if (read.startDate) {
-                          {{ read.startDate | date:'dd MMM yyyy' }} –
+                          {{ read.startDate | date:'mediumDate' }} –
                         } @else {
                           Terminado:
                         }
-                        {{ read.endDate ? (read.endDate | date:'dd MMM yyyy') : 'sin fecha' }}
+                        {{ read.endDate ? (read.endDate | date:'mediumDate') : 'sin fecha' }}
                       </p>
                       @if (read.current) {
                         <span class="text-xs text-slate-500 dark:text-slate-400">Lectura actual</span>
@@ -174,7 +174,7 @@ function byDay(events: ReadingEvent[]): DayEvents[] {
                       [attr.aria-expanded]="expandedDay() === day.day"
                       (click)="toggleDay(day.day)"
                     >
-                      <span class="tabular-nums">{{ day.day | date:'dd MMM yyyy' }}</span>
+                      <span class="tabular-nums">{{ day.day | date:'mediumDate' }}</span>
                       <span class="font-medium tabular-nums">
                         @if (day.pages !== null) {
                           {{ day.pages | number:'1.0-0' }} págs.

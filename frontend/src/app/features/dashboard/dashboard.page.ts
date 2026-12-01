@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  LOCALE_ID,
   afterNextRender,
   computed,
   effect,
@@ -164,7 +165,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     @if (percent !== null) {
                       @let page = currentPageOf(book);
                       <span>{{ page ? 'pág. ' + page + ' / ' + book.pages : 'En curso' }}</span>
-                      <span>{{ percent }}%</span>
+                      <span>{{ percent }}&nbsp;%</span>
                     } @else {
                       <span>En curso</span>
                     }
@@ -223,7 +224,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     [attr.aria-valuenow]="goalPercent(s)"
                     aria-valuemin="0"
                     aria-valuemax="100"
-                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + '%'"
+                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + ' %'"
                   >
                     <div
                       class="h-full rounded-full bg-primary-500 transition-[width] duration-700"
@@ -231,7 +232,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     ></div>
                   </div>
                   <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">
-                    {{ goalPercent(s) }}% completado · {{ goalStatus(s) }}
+                    {{ goalPercent(s) }}&nbsp;% completado · {{ goalStatus(s) }}
                   </p>
                 </div>
                 <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-700 dark:bg-primary-900/50 dark:text-primary-300" aria-hidden="true">
@@ -408,7 +409,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     [attr.aria-valuenow]="goalPercent(s)"
                     aria-valuemin="0"
                     aria-valuemax="100"
-                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + '%'"
+                    [attr.aria-label]="'Meta anual: ' + goalPercent(s) + ' %'"
                   >
                     <div
                       class="h-full rounded-full bg-primary-500 transition-[width] duration-700"
@@ -416,7 +417,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     ></div>
                   </div>
                   <p class="mt-2 text-xs text-slate-400 dark:text-slate-500">
-                    {{ goalPercent(s) }}% completado · {{ goalStatus(s) }}
+                    {{ goalPercent(s) }}&nbsp;% completado · {{ goalStatus(s) }}
                   </p>
                 </div>
               } @else {
@@ -470,7 +471,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                             <span>Sin valorar</span>
                           }
                           @if (book.endDate) {
-                            <span class="tabular-nums">{{ book.endDate | date: 'dd MMM yyyy' }}</span>
+                            <span class="tabular-nums">{{ book.endDate | date: 'mediumDate' }}</span>
                           }
                         </p>
                       </div>
@@ -534,6 +535,7 @@ export class DashboardPage {
   private readonly authService = inject(AuthService);
   private readonly theme = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly locale = inject(LOCALE_ID);
 
   protected readonly stats = signal<Stats | null>(null);
   protected readonly readingBooks = signal<Book[]>([]);
@@ -664,6 +666,8 @@ export class DashboardPage {
     const { Chart } = await import('chart.js/auto');
     if (token !== this.renderToken) return;
     this.destroyCharts();
+    // Chart.js formatea ejes y etiquetas con el idioma del navegador si no se le dice otro
+    Chart.defaults.locale = this.locale;
 
     const colors = this.chartTheme();
     const gridColor = colors.grid;

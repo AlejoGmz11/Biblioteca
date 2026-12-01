@@ -25,6 +25,7 @@ import { SeoService } from '../../core/services/seo.service';
 import { SessionTimeoutService } from '../../core/services/session-timeout.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { ToastService } from '../../core/services/toast.service';
+import { formatBytes } from '../../core/utils/file-download';
 import { isUnreachable } from '../../core/utils/http-errors';
 import { localDay } from '../../core/utils/local-date';
 import { newId } from '../../core/utils/new-id';
@@ -633,7 +634,7 @@ export class ReaderPage {
       this.data.set(await cached.blob.arrayBuffer());
       return;
     }
-    this.progress.set(book.ebookSize ? `(${Math.round((book.ebookSize / 1024 / 1024) * 10) / 10} MB)` : '');
+    this.progress.set(book.ebookSize ? `(${formatBytes(book.ebookSize)})` : '');
     this.ebookService.fetchBlob(book.id).subscribe({
       next: async (blob) => this.data.set(await blob.arrayBuffer()),
       error: () => this.error.set('No se pudo descargar el archivo del libro')

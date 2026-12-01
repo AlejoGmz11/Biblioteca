@@ -177,7 +177,10 @@ export function backCover(
   paragraph(context, description?.trim() || book.author, top, 28, lines, '');
 
   context.fillStyle = ink;
-  const details = [book.pages ? `${book.pages} páginas` : null, book.rating ? `★ ${book.rating} de 5` : null]
+  const details = [
+    book.pages ? `${book.pages} páginas` : null,
+    book.rating ? `★ ${book.rating.toLocaleString('es')} de 5` : null
+  ]
     .filter(Boolean)
     .join('  ·  ');
   paragraph(context, details, 870, 28, 1);

@@ -223,7 +223,7 @@ const COVER_GRADIENTS: [string, string][] = [
                 <div class="lg:max-w-lg">
                   <div class="mb-1.5 flex items-baseline justify-between text-[13px] text-slate-500 dark:text-slate-400">
                     <span>Progreso de lectura</span>
-                    <span class="font-semibold tabular-nums text-toffee-brown dark:text-camel">{{ progressPct() }}%</span>
+                    <span class="font-semibold tabular-nums text-toffee-brown dark:text-camel">{{ progressPct() }}&nbsp;%</span>
                   </div>
                   <div
                     class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
