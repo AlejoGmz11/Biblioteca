@@ -322,6 +322,26 @@ export interface DictionaryEntry {
   lemmas: DictionaryLemma[];
 }
 
+/**
+ * Lo que se sabe de un libro por su ISBN (GET /api/isbn/{isbn}). Con found = false solo vienen el
+ * ISBN y, si ya lo tiene el usuario, existingBookId. Lo demás es opcional.
+ */
+export interface IsbnLookup {
+  /** El ISBN normalizado: ISBN-13 sin guiones. */
+  isbn13: string;
+  found: boolean;
+  title?: string | null;
+  author?: string | null;
+  pages?: number | null;
+  imageUrl?: string | null;
+  description?: string | null;
+  /** De dónde vienen los datos («Open Library») y el enlace a su ficha. */
+  source?: string | null;
+  sourceUrl?: string | null;
+  /** Un libro del usuario con el mismo ISBN (el más antiguo): para avisar de duplicados. */
+  existingBookId?: number | null;
+}
+
 /** Campos por los que la API permite ordenar el listado. */
 export type BookSortField = 'createdAt' | 'title' | 'author' | 'pages' | 'rating' | 'finished';
 export type SortDirection = 'asc' | 'desc';

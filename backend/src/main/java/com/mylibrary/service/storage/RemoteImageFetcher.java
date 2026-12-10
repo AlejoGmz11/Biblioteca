@@ -38,7 +38,8 @@ import java.util.function.Predicate;
 public class RemoteImageFetcher {
 
     static final int MAX_BYTES = 5 * 1024 * 1024;
-    private static final int MAX_REDIRECTS = 3;
+    /** Las portadas de Open Library dan 2 saltos (covers → archive.org → su servidor de archivos): queda margen. */
+    private static final int MAX_REDIRECTS = 5;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration TOTAL_TIMEOUT = Duration.ofSeconds(8);
     private static final Set<String> IMAGE_TYPES =

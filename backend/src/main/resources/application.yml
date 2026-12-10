@@ -39,6 +39,17 @@ app:
     cache-days: 90
     miss-cache-days: 7
     timeout-seconds: 5
+  # Alta por ISBN: Open Library (API pública, sin clave) con caché propia en la tabla isbn_cache.
+  # OPENLIBRARY_CONTACT es lo que quieras publicar como contacto (p. ej. un correo): Open Library
+  # sube de 1 a 3 peticiones por segundo el límite de quien se identifica. Vacío = anónimo
+  isbn:
+    open-library-url: https://openlibrary.org
+    covers-url: https://covers.openlibrary.org
+    contact: ${OPENLIBRARY_CONTACT:}
+    cache-days: 90
+    miss-cache-days: 7
+    timeout-seconds: 5
+    user-limit-per-minute: 30
   ebook:
     max-size-mb: 100
     storage:

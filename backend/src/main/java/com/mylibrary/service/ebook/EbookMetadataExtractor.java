@@ -1,6 +1,7 @@
 package com.mylibrary.service.ebook;
 
 import com.mylibrary.domain.EbookFormat;
+import com.mylibrary.service.isbn.Isbn;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -15,6 +16,7 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -69,6 +71,7 @@ public class EbookMetadataExtractor {
                 return EbookMetadata.builder()
                         .title(clean(firstText(opf, "title")))
                         .author(clean(firstText(opf, "creator")))
+                        .isbn(isbn(opf))
                         .build();
             }
         }
@@ -91,6 +94,24 @@ public class EbookMetadataExtractor {
             String path = ((Element) rootfiles.item(0)).getAttribute("full-path");
             return path.isBlank() ? null : path;
         }
+    }
+
+    /**
+     * El primer {@code dc:identifier} que sea un ISBN válido, venga como «urn:isbn:…», con guiones o
+     * suelto. Los demás (UUID, DOI, direcciones) se ignoran.
+     */
+    private static String isbn(Document doc) {
+        NodeList nodes = doc.getElementsByTagNameNS(DC_NS, "identifier");
+        if (nodes.getLength() == 0) {
+            nodes = doc.getElementsByTagName("dc:identifier");
+        }
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Optional<Isbn> isbn = Isbn.tryParse(nodes.item(i).getTextContent());
+            if (isbn.isPresent()) {
+                return isbn.get().isbn13();
+            }
+        }
+        return null;
     }
 
     private static String firstText(Document doc, String dcLocalName) {

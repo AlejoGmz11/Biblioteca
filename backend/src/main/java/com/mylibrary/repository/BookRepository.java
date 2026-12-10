@@ -66,6 +66,15 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
             """)
     List<SagaBookRow> findSagaBooks(@Param("userId") Long userId, @Param("sagaId") Long sagaId);
 
+    /** Los ISBN que el usuario tiene guardados, del libro más antiguo al más nuevo, para avisar de duplicados. */
+    @Query("""
+            select new com.mylibrary.repository.BookIsbn(b.id, b.isbn)
+            from Book b
+            where b.user.id = :userId and b.isbn is not null
+            order by b.id
+            """)
+    List<BookIsbn> findIsbns(@Param("userId") Long userId);
+
     List<Book> findBySagaIdAndUserId(Long sagaId, Long userId);
 
     long countByUserId(Long userId);

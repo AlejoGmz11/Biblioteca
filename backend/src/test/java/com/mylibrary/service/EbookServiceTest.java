@@ -115,6 +115,22 @@ class EbookServiceTest {
     }
 
     @Test
+    void attachFillsTheIsbnOnlyWhenTheBookHasNone() {
+        Book without = DigitalBook.builder().id(5L).title("A").author("B").user(user).build();
+        Book with = DigitalBook.builder().id(6L).title("A").author("B").isbn("9788437604947").user(user).build();
+        when(bookService.findOwnedBook(1L, 5L)).thenReturn(without);
+        when(bookService.findOwnedBook(1L, 6L)).thenReturn(with);
+        when(formatDetector.detect(any(Path.class))).thenReturn(EbookFormat.EPUB);
+        when(metadataExtractor.extract(any(), any())).thenReturn(EbookMetadata.builder().isbn("9780306406157").build());
+
+        service.attach(1L, 5L, upload);
+        service.attach(1L, 6L, upload);
+
+        assertThat(without.getIsbn()).isEqualTo("9780306406157");
+        assertThat(with.getIsbn()).isEqualTo("9788437604947");   // no se pisa
+    }
+
+    @Test
     void attachRejectsFilesOverTheSizeLimit() {
         EbookService small = new EbookService(bookService, bookMapper, storage, formatDetector, metadataExtractor, 0);
         when(bookService.findOwnedBook(1L, 5L)).thenReturn(DigitalBook.builder().id(5L).user(user).build());
@@ -137,7 +153,8 @@ class EbookServiceTest {
     void createFromFilePrefersExplicitThenMetadataThenFilename() {
         when(formatDetector.detect(any(Path.class))).thenReturn(EbookFormat.PDF);
         when(metadataExtractor.extract(any(), any())).thenReturn(
-                EbookMetadata.builder().title("Título del PDF").author("Autor del PDF").pages(120).build());
+                EbookMetadata.builder().title("Título del PDF").author("Autor del PDF").pages(120)
+                        .isbn("9780306406157").build());
         BookResponse created = mock(BookResponse.class);
         when(created.id()).thenReturn(9L);
         when(bookService.create(eq(1L), any(BookRequest.class))).thenReturn(created);
@@ -151,6 +168,7 @@ class EbookServiceTest {
         assertThat(request.getValue().title()).isEqualTo("Título explícito");
         assertThat(request.getValue().author()).isEqualTo("Autor del PDF");
         assertThat(request.getValue().pages()).isEqualTo(120);
+        assertThat(request.getValue().isbn()).isEqualTo("9780306406157");
         assertThat(request.getValue().type()).isEqualTo(BookType.DIGITAL);
         assertThat(saved.getEbookKey()).isNotNull();
     }

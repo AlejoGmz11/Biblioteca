@@ -32,6 +32,9 @@ class RemoteImageFetcherTest {
         redirect("/moved", "/cover.png");
         redirect("/internal", "http://blocked.invalid/secret");
         redirect("/loop", "/loop");
+        chain("/ol", 2);
+        chain("/r5", 5);
+        chain("/r6", 6);
         server.start();
     }
 
@@ -57,8 +60,19 @@ class RemoteImageFetcherTest {
         assertThat(fetcher.fetch(base + "/moved")).isPresent();
     }
 
+    /** Las portadas de Open Library pasan por dos redirecciones antes de llegar a la imagen. */
+    @Test
+    void followsTheTwoRedirectsOfAnOpenLibraryCover() {
+        assertThat(fetcher.fetch(base + "/ol/0")).isPresent();
+    }
+
+    @Test
+    void followsUpToFiveRedirects() {
+        assertThat(fetcher.fetch(base + "/r5/0")).isPresent();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"/internal", "/loop", "/page.html", "/vector.svg", "/huge.png", "/missing"})
+    @ValueSource(strings = {"/internal", "/loop", "/r6/0", "/page.html", "/vector.svg", "/huge.png", "/missing"})
     void rejectsUnsafeOrUnusableResponses(String path) {
         assertThat(fetcher.fetch(base + path)).isEmpty();
     }
@@ -102,6 +116,13 @@ class RemoteImageFetcherTest {
                 // El cliente corta la descarga cuando supera el tamaño máximo.
             }
         });
+    }
+
+    /** Una cadena de {@code hops} redirecciones que acaba en la imagen: {@code prefix/0} es el principio. */
+    private void chain(String prefix, int hops) {
+        for (int i = 0; i < hops; i++) {
+            redirect(prefix + "/" + i, i == hops - 1 ? "/cover.png" : prefix + "/" + (i + 1));
+        }
     }
 
     private void redirect(String path, String location) {
