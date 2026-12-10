@@ -15,7 +15,8 @@ import {
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { Activity, Book, Stats } from '../../core/models';
+import { Activity, Book, Saga, Stats } from '../../core/models';
+import { SagaService } from '../../core/services/saga.service';
 import { StatsService } from '../../core/services/stats.service';
 import { BookService } from '../../core/services/book.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -26,6 +27,7 @@ import { currentPageOf, readingPercent } from '../../core/utils/reading-progress
 import { StatCardComponent } from '../../shared/components/stat-card.component';
 import { IconComponent } from '../../shared/components/icon.component';
 import { ThemeService } from '../../core/services/theme.service';
+import { ContinueSagasComponent } from './continue-sagas.component';
 import { ReadingActivityComponent } from './reading-activity.component';
 
 /** Tope de libros en «Leyendo ahora»; el grid los reparte en filas de 4. */
@@ -72,7 +74,15 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
 @Component({
   selector: 'app-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DecimalPipe, RouterLink, StatCardComponent, IconComponent, ReadingActivityComponent],
+  imports: [
+    DatePipe,
+    DecimalPipe,
+    RouterLink,
+    StatCardComponent,
+    IconComponent,
+    ReadingActivityComponent,
+    ContinueSagasComponent
+  ],
   template: `
     <section aria-labelledby="dashboard-title">
       <!-- Hero con fotografía de biblioteca -->
@@ -180,6 +190,9 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
             }
           </div>
         }
+
+        <!-- Sección: Seguí tus sagas (llega aparte: sin ella el panel sigue igual) -->
+        <app-continue-sagas [sagas]="sagas()" />
 
         <!-- Sección: Estadísticas -->
         <div class="mt-6 flex items-center gap-3">
@@ -531,6 +544,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
 export class DashboardPage {
   private readonly statsService = inject(StatsService);
   private readonly history = inject(ReadingHistoryService);
+  private readonly sagaService = inject(SagaService);
   protected readonly bookService = inject(BookService);
   private readonly authService = inject(AuthService);
   private readonly theme = inject(ThemeService);
@@ -551,6 +565,7 @@ export class DashboardPage {
   protected readonly heatColors = computed(() => this.chartTheme().heat);
 
   /** Páginas por día, racha y ritmo: llegan aparte, y si fallan el panel sigue. */
+  protected readonly sagas = signal<Saga[]>([]);
   protected readonly activity = signal<Activity | null>(null);
   protected readonly activityFailed = signal(false);
   protected readonly estimatedFinish = computed(
@@ -641,10 +656,18 @@ export class DashboardPage {
         this.stats.set(stats);
         this.readingBooks.set(reading.content);
         setTimeout(() => void this.renderCharts(stats));
-        if (stats.totalBooks > 0) this.loadActivity();
+        if (stats.totalBooks > 0) {
+          this.loadActivity();
+          this.loadSagas();
+        }
       },
       error: () => this.loadError.set(true)
     });
+  }
+
+  /** Si falla, el bloque simplemente no aparece. */
+  private loadSagas(): void {
+    this.sagaService.list().subscribe({ next: (sagas) => this.sagas.set(sagas), error: () => {} });
   }
 
   private loadActivity(): void {

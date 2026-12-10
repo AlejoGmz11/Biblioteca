@@ -1,7 +1,8 @@
 # Plan: orden, historial, sagas, ISBN y herramientas del lector
 
 Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`) y
-**fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`). Las fases 3 a 6 están pendientes.
+**fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`) y **fase 3 implementada**
+(2026-12-09, rama `feat/fase-3-sagas`). Las fases 4 a 6 están pendientes.
 Fecha del plan: 2026-11-30.
 
 Incluye las funcionalidades 1, 2, 3, 5, 6 y 7. Quedan fuera la importación CSV, el resumen anual,
@@ -335,6 +336,33 @@ páginas reales, y las cifras históricas no cambiaron al migrar.
 ---
 
 ## Fase 3 — Página de sagas
+
+**Hecha el 2026-12-09** en `feat/fase-3-sagas`. Diferencias con lo planeado y notas:
+
+- «Terminado» es tener alguna lectura completada, como en la fase 2: un libro que estás releyendo
+  cuenta como terminado y como «leyendo» a la vez, y si hay uno en lectura manda «Seguís con…».
+- Las ediciones con el mismo número cuentan como un solo libro en `ownedCount`, `finishedCount` y
+  `readingCount`; `bookCount` sigue siendo la cantidad real. Cada libro sin número cuenta aparte y
+  ocupa los primeros huecos antes de avisar «Te falta el n.º N».
+- El total que se muestra nunca baja del mayor número ni de los libros que tenés. Al unir dos sagas,
+  la que queda toma el total de la otra si no tenía.
+- El índice único de nombres no distingue mayúsculas pero sí tildes: «Crónicas» y «Cronicas» son
+  dos sagas, y para eso está «Unir».
+- En el panel van como máximo tres sagas, primero las que estás leyendo, luego las que tienen un
+  siguiente y por último las que tienen un hueco.
+- **La barra no cabía** a 768 y 820 px con la quinta entrada y el buscador (dos filas y 16 px de
+  desborde a 768). Ahora la barra completa se ve desde 1024 px y por debajo va el menú, que suma el
+  buscador.
+- `V14` se probó sobre la copia previa a `V11` restaurada (148 libros, 33 sagas): Flyway aplicó de
+  `V10` a `V14`, las 33 sagas coinciden con la base en libros, terminados y leyendo, el detalle de
+  cada una coincide con la lista y la base rechaza totales de 0 y de 101. No se volvió a probar la
+  versión anterior contra la base migrada (en la fase 2 sí; `V14` solo agrega una columna opcional).
+- En tus datos 32 de las 33 sagas están leídas enteras, así que «Sigue…», los huecos y el total
+  se probaron con datos de prueba y no con los tuyos.
+- Tests: frontend 243/243; backend 227, 0 fallos, 8 omitidos (ebooks). Prueba en navegador contra
+  servicios desechables: 26/26 (panel, barra de 768 a 1280 px, lista, detalle, editar, unir,
+  reordenar, eliminar, caché del service worker, móvil y modo oscuro, sin errores de JavaScript).
+- No se probó en un celular real.
 
 ### Datos y API
 

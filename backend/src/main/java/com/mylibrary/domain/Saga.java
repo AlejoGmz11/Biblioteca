@@ -23,6 +23,10 @@ public class Saga {
     @Column(nullable = false)
     private String name;
 
+    /** Cuántos libros tiene la saga (1–100), si se sabe; null si no. */
+    @Column(name = "total_books")
+    private Integer totalBooks;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;

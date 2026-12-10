@@ -14,7 +14,11 @@ import com.mylibrary.dto.history.ReadResponse;
 import com.mylibrary.dto.history.ReadingEventItem;
 import com.mylibrary.dto.history.ReadingEventResponse;
 import com.mylibrary.dto.history.ReadingEventsResponse;
+import com.mylibrary.dto.saga.SagaDetailResponse;
+import com.mylibrary.dto.saga.SagaMergeRequest;
+import com.mylibrary.dto.saga.SagaOrderRequest;
 import com.mylibrary.dto.saga.SagaResponse;
+import com.mylibrary.dto.saga.SagaUpdateRequest;
 import com.mylibrary.dto.session.ReadingSessionResponse;
 import com.mylibrary.dto.session.ReadingSessionUpdateRequest;
 import com.mylibrary.dto.stats.ActivityResponse;
@@ -157,6 +161,26 @@ public class LibraryFacade {
 
     public List<SagaResponse> listSagas(Long userId) {
         return sagaService.list(userId);
+    }
+
+    public SagaDetailResponse getSaga(Long userId, Long sagaId) {
+        return sagaService.get(userId, sagaId);
+    }
+
+    public SagaDetailResponse updateSaga(Long userId, Long sagaId, SagaUpdateRequest request) {
+        return sagaService.update(userId, sagaId, request);
+    }
+
+    public SagaDetailResponse reorderSaga(Long userId, Long sagaId, SagaOrderRequest request) {
+        return sagaService.reorder(userId, sagaId, request);
+    }
+
+    public SagaDetailResponse mergeSagas(Long userId, Long sagaId, SagaMergeRequest request) {
+        return sagaService.merge(userId, sagaId, request);
+    }
+
+    public void deleteSaga(Long userId, Long sagaId) {
+        sagaService.delete(userId, sagaId);
     }
 
     // --- Stats & export ---

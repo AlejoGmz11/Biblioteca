@@ -41,6 +41,33 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
             """)
     List<Book> findShelfBooks(@Param("userId") Long userId, @Param("status") ReadingStatus status);
 
+    /**
+     * Los libros que están en una saga, con el estado de su lectura, por número y con los que no
+     * lo tienen al final. Es una sola consulta para todas las sagas del usuario.
+     */
+    @Query("""
+            select new com.mylibrary.repository.SagaBookRow(
+                b.id, b.saga.id, b.title, b.author, b.sagaOrder, s.status,
+                b.imageUrl, b.imagePath, s.rating, s.progress)
+            from Book b join b.session s
+            where b.user.id = :userId and b.saga is not null
+            order by b.sagaOrder asc nulls last, b.id
+            """)
+    List<SagaBookRow> findSagaBooks(@Param("userId") Long userId);
+
+    /** Lo mismo, de una sola saga. */
+    @Query("""
+            select new com.mylibrary.repository.SagaBookRow(
+                b.id, b.saga.id, b.title, b.author, b.sagaOrder, s.status,
+                b.imageUrl, b.imagePath, s.rating, s.progress)
+            from Book b join b.session s
+            where b.user.id = :userId and b.saga.id = :sagaId
+            order by b.sagaOrder asc nulls last, b.id
+            """)
+    List<SagaBookRow> findSagaBooks(@Param("userId") Long userId, @Param("sagaId") Long sagaId);
+
+    List<Book> findBySagaIdAndUserId(Long sagaId, Long userId);
+
     long countByUserId(Long userId);
 
     boolean existsByCategoriesIdAndUserId(Long categoryId, Long userId);
