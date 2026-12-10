@@ -53,6 +53,13 @@ describe('DashboardPage', () => {
     }
   }
 
+  /** Con libros, el panel pide también las sagas, aparte. */
+  function flushSagas(sagas: unknown[] = []) {
+    httpMock
+      .expectOne(`${environment.apiUrl}/sagas`)
+      .flush({ success: true, message: 'OK', data: sagas, timestamp: '' });
+  }
+
   it('shows every book being read, not just the first four', async () => {
     const req = await renderAndGetRequest();
     req.flush({ success: true, message: 'OK', data: emptyStats, timestamp: '' });
@@ -72,6 +79,7 @@ describe('DashboardPage', () => {
       timestamp: ''
     });
     flushReadingBooks(['Dune']);
+    flushSagas();
     httpMock
       .expectOne((r) => r.url === `${environment.apiUrl}/stats/activity`)
       .flush({
@@ -103,6 +111,7 @@ describe('DashboardPage', () => {
       timestamp: ''
     });
     flushReadingBooks();
+    flushSagas();
     httpMock
       .expectOne((r) => r.url === `${environment.apiUrl}/stats/activity`)
       .flush('boom', { status: 500, statusText: 'Server Error' });
@@ -111,6 +120,53 @@ describe('DashboardPage', () => {
     expect(fixture.nativeElement.textContent).toContain('No se pudieron cargar las páginas');
     expect(fixture.nativeElement.querySelector('[title*="1 libro terminado"]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Total de libros');
+  });
+
+  describe('sagas', () => {
+    async function loadPanel(): Promise<void> {
+      const req = await renderAndGetRequest();
+      req.flush({
+        success: true,
+        message: 'OK',
+        data: { ...emptyStats, totalBooks: 1, activityDays: [{ date: '2026-11-30', count: 0 }] },
+        timestamp: ''
+      });
+      flushReadingBooks();
+      httpMock
+        .expectOne((r) => r.url === `${environment.apiUrl}/stats/activity`)
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+    }
+
+    it('suggests the sagas that were started and are not finished', async () => {
+      await loadPanel();
+      flushSagas([
+        {
+          id: 1, name: 'Fundación', bookCount: 3, ownedCount: 3, finishedCount: 1, readingCount: 0, covers: [],
+          nextBook: { kind: 'NEXT', bookId: 5, title: 'Fundación e Imperio', order: 2 }
+        },
+        { id: 2, name: 'Completa', bookCount: 2, ownedCount: 2, finishedCount: 2, readingCount: 0, covers: [] }
+      ]);
+      fixture.detectChanges();
+
+      const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+      expect(text).toContain('Seguí tus sagas');
+      expect(text).toContain('Fundación');
+      expect(text).toContain('Sigue «Fundación e Imperio»');
+      expect(text).not.toContain('Completa');
+      expect(fixture.nativeElement.querySelector('a[href="/sagas/1"]')).not.toBeNull();
+    });
+
+    it('keeps the panel working when the sagas fail', async () => {
+      await loadPanel();
+      httpMock
+        .expectOne(`${environment.apiUrl}/sagas`)
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      const text = fixture.nativeElement.textContent;
+      expect(text).toContain('Total de libros');
+      expect(text).not.toContain('Seguí tus sagas');
+    });
   });
 
   it('shows an error state instead of loading forever when the request fails', async () => {

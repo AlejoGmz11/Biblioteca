@@ -120,6 +120,22 @@ describe('BookDetailPage', () => {
     expect(text()).not.toContain('El ladrón del rayo');
   });
 
+  it('links the saga of the book to its page', () => {
+    const inSaga = { sagaId: 7, sagaName: 'Crónicas de Dune', sagaOrder: 1 };
+    loadBook(mockBook(1, 'Dune', inSaga));
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiUrl}/books` && r.params.get('saga') === '7')
+      .flush(envelope({ content: [mockBook(2, 'Mesías', { ...inSaga, sagaOrder: 2 })] }));
+    fixture.detectChanges();
+
+    const links = Array.from(root().querySelectorAll('a[href="/sagas/7"]'));
+    expect(links.map((a) => a.textContent?.trim().replace(/ /g, ' '))).toEqual([
+      'Crónicas de Dune #1',
+      'Ver la saga'
+    ]);
+    expect(links[0].getAttribute('aria-label')).toBe('Ver la saga Crónicas de Dune');
+  });
+
   describe('reading session', () => {
     it('shows the progress and the page stepper while reading', () => {
       loadBook(mockBook(1, 'Dune', { session: mockSession({ status: 'READING', currentPage: 150 }) }));

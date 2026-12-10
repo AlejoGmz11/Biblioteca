@@ -42,10 +42,66 @@ export interface Category {
   bookCount: number;
 }
 
+/** La portada de uno de los primeros libros de una saga. */
+export interface SagaCover {
+  bookId: number;
+  imageUrl?: string | null;
+  imagePath?: string | null;
+}
+
+/** Qué se le propone al lector: seguir con el que lee, el primero sin leer o un libro que falta. */
+export type NextReadKind = 'CONTINUE' | 'NEXT' | 'MISSING';
+
+export interface NextRead {
+  kind: NextReadKind;
+  /** Con CONTINUE y NEXT: el libro. */
+  bookId?: number;
+  title?: string;
+  order?: number | null;
+  /** Con MISSING: el número que falta. */
+  missingOrder?: number;
+}
+
 export interface Saga {
   id: number;
   name: string;
+  /** Libros que hay en la saga; cada edición cuenta. */
   bookCount: number;
+  /** Libros que se tienen, una vez por número. */
+  ownedCount: number;
+  /** Cuántos libros tiene la saga, si se indicó. */
+  totalBooks?: number | null;
+  /** Con alguna lectura completada, aunque se estén releyendo. */
+  finishedCount: number;
+  readingCount: number;
+  covers: SagaCover[];
+  /** Falta algo por leer o por conseguir; sin él, la saga está completa. */
+  nextBook?: NextRead | null;
+}
+
+export interface SagaBook {
+  id: number;
+  title: string;
+  author: string;
+  /** Número dentro de la saga; los que no lo tienen van al final. */
+  order?: number | null;
+  status: ReadingStatus;
+  /** Lecturas completadas, la actual incluida si está terminada. */
+  timesRead: number;
+  imageUrl?: string | null;
+  imagePath?: string | null;
+  rating?: number | null;
+  progress?: number | null;
+}
+
+export interface SagaDetail extends Saga {
+  books: SagaBook[];
+}
+
+/** Se reemplaza entera: sin total, deja de indicarse. */
+export interface SagaUpdate {
+  name: string;
+  totalBooks: number | null;
 }
 
 export interface ReadingSession {

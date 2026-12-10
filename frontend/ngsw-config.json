@@ -37,12 +37,14 @@
         "/api/books/*",
         "/api/categories",
         "/api/sagas",
+        "/api/sagas/*",
         "/api/stats/**",
         "http://localhost:8080/api/books",
         "http://localhost:8080/api/books?**",
         "http://localhost:8080/api/books/*",
         "http://localhost:8080/api/categories",
         "http://localhost:8080/api/sagas",
+        "http://localhost:8080/api/sagas/*",
         "http://localhost:8080/api/stats/**"
       ],
       "cacheConfig": {

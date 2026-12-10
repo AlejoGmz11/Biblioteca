@@ -40,6 +40,18 @@ export const routes: Routes = [
     title: 'Mis libros — MyLibrary'
   },
   {
+    path: 'sagas',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/sagas/sagas.page').then((m) => m.SagasPage),
+    title: 'Sagas — MyLibrary'
+  },
+  {
+    path: 'sagas/:id',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/sagas/saga-detail.page').then((m) => m.SagaDetailPage),
+    title: 'Saga — MyLibrary'
+  },
+  {
     path: 'shelf',
     canActivate: [authGuard],
     loadComponent: () => import('./features/shelf/shelf.page').then((m) => m.ShelfPage),

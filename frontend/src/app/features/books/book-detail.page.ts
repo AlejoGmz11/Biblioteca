@@ -212,10 +212,13 @@ const COVER_GRADIENTS: [string, string][] = [
                          text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"
                 >{{ b.type | bookTypeLabel }}@if (b.ebookFormat) {&nbsp;· {{ b.ebookFormat }}}</span>
                 @if (b.sagaName) {
-                  <span
+                  <a
+                    [routerLink]="['/sagas', b.sagaId]"
                     class="inline-flex max-w-full items-center rounded-full border border-slate-300 px-2.5 py-0.5
-                           text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                  ><span class="truncate">{{ b.sagaName }}@if (b.sagaOrder) {&nbsp;#{{ b.sagaOrder }}}</span></span>
+                           text-xs text-slate-600 transition-colors hover:border-primary-500 hover:text-primary-700
+                           dark:border-slate-700 dark:text-slate-300 dark:hover:text-primary-300"
+                    [attr.aria-label]="'Ver la saga ' + b.sagaName"
+                  ><span class="truncate">{{ b.sagaName }}@if (b.sagaOrder) {&nbsp;#{{ b.sagaOrder }}}</span></a>
                 }
               </div>
 
@@ -470,7 +473,13 @@ const COVER_GRADIENTS: [string, string][] = [
             <!-- Más de la saga -->
             @if (sagaSiblings().length) {
               <section class="card col-span-2 p-5 sm:p-6" aria-labelledby="saga-title">
-                <h2 id="saga-title" class="cat-section-label mb-3">Más de «{{ b.sagaName }}»</h2>
+                <div class="mb-3 flex items-center justify-between gap-3">
+                  <h2 id="saga-title" class="cat-section-label">Más de «{{ b.sagaName }}»</h2>
+                  <a
+                    [routerLink]="['/sagas', b.sagaId]"
+                    class="shrink-0 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
+                  >Ver la saga</a>
+                </div>
                 <ul class="space-y-1" role="list">
                   @for (sibling of sagaSiblings(); track sibling.id) {
                     <li>
