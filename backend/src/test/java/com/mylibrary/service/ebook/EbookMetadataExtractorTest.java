@@ -38,6 +38,36 @@ class EbookMetadataExtractorTest {
     }
 
     @Test
+    void readsTheIsbnOfAnEpubSkippingTheOtherIdentifiers() throws Exception {
+        Path epub = EbookFixtures.epub(dir, "T", "A", "urn:uuid:5d1a7c6e", "urn:isbn:978-0-306-40615-7");
+
+        assertThat(extractor.extract(epub, EbookFormat.EPUB).isbn()).isEqualTo("9780306406157");
+    }
+
+    @Test
+    void anIsbn10WithoutPrefixBecomesAnIsbn13() throws Exception {
+        Path epub = EbookFixtures.epub(dir, "T", "A", "0-306-40615-2");
+
+        assertThat(extractor.extract(epub, EbookFormat.EPUB).isbn()).isEqualTo("9780306406157");
+    }
+
+    @Test
+    void identifiersThatAreNotValidIsbnsAreIgnored() throws Exception {
+        Path epub = EbookFixtures.epub(dir, "T", "A", "urn:uuid:5d1a7c6e", "doi:10.1000/182", "urn:isbn:9780306406158");
+
+        EbookMetadata metadata = extractor.extract(epub, EbookFormat.EPUB);
+
+        assertThat(metadata.isbn()).isNull();
+        assertThat(metadata.hasIsbn()).isFalse();
+        assertThat(metadata.title()).isEqualTo("T");
+    }
+
+    @Test
+    void aPdfHasNoIsbnToRead() throws Exception {
+        assertThat(extractor.extract(EbookFixtures.pdf(dir, "T", "A", 1), EbookFormat.PDF).isbn()).isNull();
+    }
+
+    @Test
     void neverFailsOnUnreadableContent() throws Exception {
         Path garbage = EbookFixtures.garbage(dir);
 

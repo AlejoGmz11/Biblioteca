@@ -33,6 +33,16 @@ public final class EbookFixtures {
     }
 
     public static Path epub(Path dir, String title, String author) throws IOException {
+        return epub(dir, title, author, "urn:uuid:test");
+    }
+
+    /** Un EPUB cuyo OPF declara los identificadores dados, en ese orden. */
+    public static Path epub(Path dir, String title, String author, String... identifiers) throws IOException {
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < identifiers.length; i++) {
+            ids.append("    <dc:identifier id=\"id").append(i == 0 ? "" : i).append("\">")
+                    .append(identifiers[i]).append("</dc:identifier>\n");
+        }
         Path file = dir.resolve("fixture.epub");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
             // Por especificación, "mimetype" va primero y sin comprimir
@@ -60,15 +70,14 @@ public final class EbookFixtures {
                     <?xml version="1.0" encoding="UTF-8"?>
                     <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
                       <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                        <dc:identifier id="id">urn:uuid:test</dc:identifier>
-                        <dc:title>%s</dc:title>
+                    %s    <dc:title>%s</dc:title>
                         <dc:creator>%s</dc:creator>
                         <dc:language>es</dc:language>
                       </metadata>
                       <manifest/>
                       <spine/>
                     </package>
-                    """.formatted(title, author));
+                    """.formatted(ids, title, author));
         }
         return file;
     }

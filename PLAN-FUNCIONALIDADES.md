@@ -1,8 +1,9 @@
 # Plan: orden, historial, sagas, ISBN y herramientas del lector
 
-Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`) y
-**fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`) y **fase 3 implementada**
-(2026-12-09, rama `feat/fase-3-sagas`). Las fases 4 a 6 están pendientes.
+Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`),
+**fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`), **fase 3 implementada**
+(2026-12-09, rama `feat/fase-3-sagas`) y **fase 4 implementada** (2026-12-09, rama `feat/fase-4-isbn`;
+la 4b, el escáner, queda aparte). Las fases 5 y 6 están pendientes.
 Fecha del plan: 2026-11-30.
 
 Incluye las funcionalidades 1, 2, 3, 5, 6 y 7. Quedan fuera la importación CSV, el resumen anual,
@@ -401,6 +402,42 @@ incluidos huecos y relecturas.
 ---
 
 ## Fase 4 — Alta por ISBN
+
+**Hecha el 2026-12-09** en `feat/fase-4-isbn`. Diferencias con lo planeado y notas:
+
+- **Solo Open Library** (D5): sin una clave de Google Books no hay cliente ni `GOOGLE_BOOKS_API_KEY`.
+  Los servicios entran por la interfaz `IsbnProvider`, así que sumar uno es agregar una clase.
+- **Portadas por enlace** (D6): se guarda `covers.openlibrary.org/b/id/{id}-L.jpg` y la vista previa
+  la pide con `referrerpolicy="no-referrer"`. La cadena real da 2 redirecciones; el descargador de la
+  biblioteca 3D sube de 3 a 5 (margen) y tiene tests de 2 y de 5.
+- **Dos consultas por ISBN**: la edición (`/isbn/{isbn}.json`, que responde 302 a la ficha y solo se
+  sigue si queda en el mismo servidor, hasta 2 veces) y `/search.json?isbn=` para los autores. Páginas
+  y portada salen de la edición (la portada, si falta, de la obra). Los autores, de la obra de la
+  edición: si entre varios resultados no se la reconoce, el autor queda vacío antes que poner el de
+  otro libro. Si la edición llega y la búsqueda falla, se muestra sin autor y **no se guarda en la
+  caché**.
+- Comprobado contra el servicio real: un ISBN que Open Library no tiene responde **404 con una página
+  HTML**, no con JSON; el cuerpo no se lee. Con el ISBN-10 y el ISBN-13 de un mismo libro sale lo
+  mismo, y el título viene con la ñ descompuesta, que se normaliza a NFC.
+- Límites: 30 búsquedas por minuto por usuario (ventana fija; se identifica por la sesión, no por la
+  IP; 429 con `Retry-After`) y un freno global hacia Open Library de 1 petición por segundo, o 3 si se
+  configura `OPENLIBRARY_CONTACT`. Si el turno queda a más de 3 s, responde 502 «ocupada».
+- Sin contacto el cliente se llama `isbn-lookup/1.0`, un nombre genérico; con contacto se agrega entre
+  paréntesis, limpiado de lo que no puede ir en una cabecera.
+- Extra del EPUB hecho: al importarlo o adjuntarlo se toma el ISBN de sus `dc:identifier` (válido y
+  llevado a ISBN-13); un PDF no trae ISBN. Solo rellena si el libro no tenía uno.
+- **En tus datos** (copia previa a `V11`): de 68 libros con ISBN escrito, 29 son válidos y 39 no pasan
+  la validación: son números de 13 cifras que empiezan con 978 o 979 pero con el dígito de control
+  equivocado, sin patrón (no es un error sistemático). Esos no se detectan como duplicados y, al
+  editar el libro, el botón «Buscar» dice que el ISBN no es válido hasta que se corrija.
+- `V15` y la detección de duplicados se probaron sobre esa copia, con el servicio externo de mentira:
+  de `V10` a `V15`, tabla vacía, los 29 ISBN válidos se reconocen (también escritos tal cual, con
+  guiones o como ISBN-10) y los 39 se rechazan con 400, y los libros no cambian.
+- Tests: backend 348, 0 fallos, 8 omitidos (ebooks); frontend 289/289. Prueba en navegador contra
+  servicios desechables: 36/36 (alta, vista previa, reemplazo campo por campo, duplicado, edición,
+  ISBN desconocido, servicio caído, sin conexión, límite, móvil en modo oscuro, sin errores de
+  JavaScript). Además, una consulta real de tres ISBN a Open Library para ver las respuestas de verdad.
+- No se probó en un celular real ni se hizo el escáner (4b, D7).
 
 ### Proveedores (comprobado el 2026-11-30)
 

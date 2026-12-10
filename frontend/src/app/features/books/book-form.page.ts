@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Book, BookType, Category, Saga } from '../../core/models';
 import { BookService } from '../../core/services/book.service';
 import { CategoryService } from '../../core/services/category.service';
+import { ConnectivityService } from '../../core/services/connectivity.service';
 import { SagaService } from '../../core/services/saga.service';
 import { SeoService } from '../../core/services/seo.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -11,11 +13,19 @@ import { EbookService } from '../../core/services/ebook.service';
 import { ImageUploaderComponent } from '../../shared/components/image-uploader.component';
 import { EbookUploaderComponent } from '../../shared/components/ebook-uploader.component';
 import { IconComponent } from '../../shared/components/icon.component';
+import { IsbnFormValues, IsbnLookupComponent, IsbnPatch } from './isbn-lookup.component';
 
 @Component({
   selector: 'app-book-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, ImageUploaderComponent, EbookUploaderComponent, IconComponent],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    ImageUploaderComponent,
+    EbookUploaderComponent,
+    IconComponent,
+    IsbnLookupComponent
+  ],
   template: `
     <section class="mx-auto max-w-3xl" aria-labelledby="book-form-title">
       <nav aria-label="Miga de pan" class="text-sm text-slate-500">
@@ -29,8 +39,11 @@ import { IconComponent } from '../../shared/components/icon.component';
       </h1>
 
       @if (!isEdit()) {
+        <!-- Buscar por ISBN: trae título, autor, páginas y portada, y se revisan antes de aplicar -->
+        <app-isbn-lookup class="mt-6 block" [current]="isbnValues()" (applied)="applyIsbn($event)" />
+
         <!-- Crear desde archivo: el backend extrae título/autor y se salta al formulario ya relleno -->
-        <section class="card mt-6 p-6" aria-labelledby="import-title">
+        <section class="card mt-4 p-6" aria-labelledby="import-title">
           <h2 id="import-title" class="flex items-center gap-2 font-semibold">
             <span class="text-primary-600 dark:text-primary-400" aria-hidden="true">
               <app-icon name="document-text" [size]="18" />
@@ -85,8 +98,34 @@ import { IconComponent } from '../../shared/components/icon.component';
 
           <div>
             <label class="label" for="isbn">ISBN</label>
-            <input id="isbn" type="text" class="input" formControlName="isbn" />
+            <div class="flex gap-2">
+              <input
+                id="isbn" type="text" class="input" formControlName="isbn"
+                [attr.aria-describedby]="isEdit() && !online() ? 'isbn-offline' : null"
+              />
+              @if (isEdit()) {
+                <button type="button" class="btn-secondary shrink-0" [disabled]="!online()" (click)="searchIsbn()">
+                  Buscar
+                </button>
+              }
+            </div>
+            @if (isEdit() && !online()) {
+              <p id="isbn-offline" class="mt-1 text-xs text-slate-400">
+                Sin conexión: la búsqueda por ISBN necesita internet.
+              </p>
+            }
           </div>
+
+          @if (isEdit()) {
+            <!-- El resultado de la búsqueda con el ISBN de arriba: los datos se revisan antes de aplicarlos -->
+            <app-isbn-lookup
+              class="sm:col-span-2"
+              [showInput]="false"
+              [current]="isbnValues()"
+              [bookId]="bookId()"
+              (applied)="applyIsbn($event)"
+            />
+          }
 
           <div>
             <label class="label" for="pages">Páginas</label>
@@ -225,6 +264,45 @@ export class BookFormPage {
     imageUrl: this.fb.control<string | null>(null),
     description: this.fb.control<string | null>(null, Validators.maxLength(5000))
   });
+
+  // --- búsqueda por ISBN ---
+
+  private readonly connectivity = inject(ConnectivityService);
+  protected readonly online = this.connectivity.online;
+  private readonly isbnLookup = viewChild(IsbnLookupComponent);
+  private readonly formValue = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
+
+  protected readonly bookId = computed(() => (this.id() ? Number(this.id()) : null));
+
+  /** Lo que hay en el formulario, para que la búsqueda sepa qué campos están vacíos. */
+  protected readonly isbnValues = computed<IsbnFormValues>(() => {
+    const value = this.formValue();
+    return {
+      title: value.title ?? null,
+      author: value.author ?? null,
+      isbn: value.isbn ?? null,
+      pages: value.pages ?? null,
+      imageUrl: value.imageUrl ?? null,
+      hasCover: this.uploadedPreview() !== null,
+      description: value.description ?? null
+    };
+  });
+
+  /** Busca el ISBN que está en el formulario (en la edición; en el alta la búsqueda tiene su propio campo). */
+  protected searchIsbn(): void {
+    this.isbnLookup()?.search(this.form.controls.isbn.value);
+  }
+
+  protected applyIsbn(patch: IsbnPatch): void {
+    this.form.patchValue(patch);
+    if (patch.imageUrl) {
+      // El enlace manda sobre un archivo subido: el archivo anterior deja de asociarse al libro
+      this.imagePath = null;
+      this.uploadedPreview.set(patch.imageUrl);
+    }
+    this.form.markAsDirty();
+    this.toast.success('Datos aplicados. Revisalos antes de guardar el libro');
+  }
 
   constructor() {
     this.categoryService.list().subscribe((categories) => this.categories.set(categories));

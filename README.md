@@ -30,6 +30,12 @@ enviarlos: bandeja web en `localhost:8025`. En producción se configura un SMTP 
 `MAIL_PORT` (587), `MAIL_USERNAME`, `MAIL_PASSWORD` y `MAIL_FROM`; y `FRONTEND_URL` para que el enlace
 del correo apunte a la app desplegada.
 
+La búsqueda por ISBN usa **Open Library** (API pública, sin clave ni cuenta). `OPENLIBRARY_CONTACT` es
+opcional: lo que quieras publicar como contacto (p. ej. un correo) va en la cabecera `User-Agent` y Open
+Library sube de 1 a 3 peticiones por segundo el límite de quien se identifica. Vacío = anónimo, con un
+nombre de cliente genérico. Las portadas se guardan como enlace a `covers.openlibrary.org`: Open Library
+ve la IP de quien las muestra.
+
 ### 2. Backend
 
 ```bash
@@ -106,6 +112,7 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | GET / PUT / DELETE | `/api/sagas/{id}` | La saga con sus libros ordenados por número (los que no lo tienen, al final) y su estado / cambiar el nombre y el total de libros (`totalBooks`, 1–100 o vacío; nombre repetido → 409) / eliminarla: sus libros pasan a autoconclusivos y pierden el número |
 | PUT | `/api/sagas/{id}/order` | `{ bookIds }`: todos los libros de la saga en el orden nuevo; reciben los números 1, 2, 3… |
 | POST | `/api/sagas/{id}/merge` | `{ sagaId }`: pasa los libros de esa saga a esta y la elimina (sirve para una saga escrita de dos formas) |
+| GET | `/api/isbn/{isbn}` | Datos de un libro por su ISBN, para rellenar el alta. Acepta ISBN-10 o ISBN-13, con o sin guiones o «ISBN:»; valida el dígito de control y lo lleva todo a ISBN-13. Responde `{ isbn13, found, title, author, pages, imageUrl, description, source, sourceUrl, existingBookId }`: consulta Open Library (la edición y los autores) y guarda el resultado en `isbn_cache` (90 días si lo encontró, 7 si no existe; los errores y los resultados incompletos no se guardan). `existingBookId` es un libro tuyo con el mismo ISBN aunque lo hayas guardado con guiones o como ISBN-10. ISBN mal formado → 400; no existe → 200 con `found: false`; el servicio no responde o rechaza → 502; más de 30 búsquedas por minuto → 429 con `Retry-After` |
 | GET | `/api/stats/dashboard` | Total de libros, por estado, páginas leídas, libros/mes, media de días por libro. Cuenta todas las lecturas completadas, relecturas incluidas |
 | GET | `/api/stats/activity?today=AAAA-MM-DD` | Páginas por día del último año, racha actual y máxima, y fecha estimada de fin de los libros en curso |
 | GET | `/api/export/csv` · `/api/export/json` | Exportación de datos. El JSON incluye lecturas y tramos; el CSV, `timesRead` y `lastFinished`, con las celdas que parecen fórmulas neutralizadas |
@@ -113,7 +120,7 @@ Todas las respuestas usan el sobre `{ success, message, data, timestamp }`.
 | GET | `/api/images/{filename}` | Servir imágenes subidas (público) |
 | GET / PATCH | `/api/profile` | Perfil del usuario |
 | PATCH | `/api/profile/password` | Cambio de contraseña (requiere la actual; devuelve 400 si no es correcta) |
-| POST | `/api/books/{id}/ebook` | Adjuntar/sustituir un PDF o EPUB (multipart `file`, máx. 100 MB, validado por contenido). Rellena título/autor/páginas vacíos con los metadatos del archivo |
+| POST | `/api/books/{id}/ebook` | Adjuntar/sustituir un PDF o EPUB (multipart `file`, máx. 100 MB, validado por contenido). Rellena título/autor/páginas/ISBN vacíos con los metadatos del archivo (el ISBN, solo de un EPUB) |
 | POST | `/api/books/ebook` | Crear un libro digital a partir del archivo (`file` + `title`/`author` opcionales) |
 | GET | `/api/books/{id}/ebook` | Stream del ebook para el lector (soporta `Range` → 206/416) |
 | GET | `/api/books/{id}/ebook/download` | Descarga del original (`Content-Disposition: attachment`) |
@@ -148,6 +155,7 @@ SOLID: inyección por constructor en todo el proyecto, interfaces segregadas (`I
 - **Ebooks:** subida con drag & drop y barra de progreso, "importar desde archivo" en el alta de libros, y **lector integrado** en `/books/:id/read`: PDF con `pdfjs-dist` (modo página o scroll continuo, zoom, gestos táctiles) y EPUB con `epubjs` (índice, tamaño de letra, tema claro/oscuro). El progreso se sincroniza con la sesión de lectura (página actual / CFI) y se reanuda al reabrir.
 - **Historial y relecturas:** el lector anota las partes que se ven al menos 5 segundos (cada una cuenta una vez por lectura), pasa a «Leyendo» un libro pendiente (con «Deshacer») y al final sugiere marcarlo terminado. En la ficha se carga el avance de libros en papel y audiolibros, se vuelve a leer y se corrige el historial. El panel muestra racha, mapa de páginas por día y fecha estimada de fin.
 - **Sagas:** `/sagas` y `/sagas/:id` muestran cuánto llevás leído de cada saga (sobre el total que indiques o, sin él, sobre los libros que tenés) y qué sigue: «Seguís con…», el primero sin leer por número, o «Te falta el n.º 2» si hay un hueco. Se puede cambiar el nombre y el total, reordenar, unir dos sagas y eliminarlas. El panel suma «Seguí tus sagas» y la ficha del libro enlaza a la suya. Con cinco secciones, la barra completa se ve desde 1024 px; antes va el menú, que trae también el buscador.
+- **Alta por ISBN:** «Buscar por ISBN» arriba del alta de un libro (y un botón junto al ISBN al editar) trae título, autor, páginas y portada de Open Library. Antes de aplicar nada se ve una vista previa: solo se rellenan los campos vacíos y reemplazar uno que ya tiene datos se pide campo por campo. Avisa si ya tenés el libro, explica cuando no lo encuentra o el servicio falla, y sin conexión el botón se deshabilita. Al importar un EPUB se toma el ISBN de sus metadatos.
 - **PWA:** instalable (`manifest.webmanifest` + iconos), app shell y catálogo cacheados por el service worker de Angular (solo en build de producción; esas respuestas se borran al cerrar sesión), y **lectura sin conexión**: "Guardar para leer sin conexión" guarda el archivo en IndexedDB, visible solo para esa cuenta, y el lector lo abre si el servidor no responde. El avance y lo leído quedan en una cola local y se envían al volver la conexión; entre dispositivos gana la posición leída más recientemente.
 - Componentes compartidos: Navbar, BookCard, BookTable, StarRating, ImageUploader (drag & drop), SearchBar (debounce 300 ms), FilterPanel, StatCard, ConfirmDialog, ToastNotification, DarkModeToggle, Pagination.
 

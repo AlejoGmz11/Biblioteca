@@ -14,6 +14,7 @@ import com.mylibrary.dto.history.ReadResponse;
 import com.mylibrary.dto.history.ReadingEventItem;
 import com.mylibrary.dto.history.ReadingEventResponse;
 import com.mylibrary.dto.history.ReadingEventsResponse;
+import com.mylibrary.dto.isbn.IsbnLookupResponse;
 import com.mylibrary.dto.saga.SagaDetailResponse;
 import com.mylibrary.dto.saga.SagaMergeRequest;
 import com.mylibrary.dto.saga.SagaOrderRequest;
@@ -30,6 +31,7 @@ import com.mylibrary.service.ebook.EbookOpenResult;
 import com.mylibrary.service.history.ActivityService;
 import com.mylibrary.service.history.ReadingEventService;
 import com.mylibrary.service.history.ReadingHistoryService;
+import com.mylibrary.service.isbn.IsbnService;
 import com.mylibrary.service.storage.CoverImage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -62,6 +64,7 @@ public class LibraryFacade {
     private final ReadingHistoryService historyService;
     private final ReadingEventService eventService;
     private final ActivityService activityService;
+    private final IsbnService isbnService;
 
     // --- Books ---
 
@@ -93,6 +96,11 @@ public class LibraryFacade {
 
     public void deleteBook(Long userId, Long bookId) {
         bookService.delete(userId, bookId);
+    }
+
+    /** Datos de un libro por su ISBN, y si el usuario ya lo tiene. */
+    public IsbnLookupResponse lookupIsbn(Long userId, String isbn) {
+        return isbnService.lookup(userId, isbn);
     }
 
     // --- Reading sessions ---

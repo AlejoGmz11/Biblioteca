@@ -103,6 +103,7 @@ public class EbookService {
                     .title(firstNonBlank(title, metadata.title(), baseName(file.getOriginalFilename()), FALLBACK_TITLE))
                     .author(firstNonBlank(author, metadata.author(), FALLBACK_AUTHOR))
                     .pages(metadata.pages())
+                    .isbn(metadata.isbn())
                     .type(BookType.DIGITAL)
                     .categoryIds(List.of())
                     .build();
@@ -174,6 +175,9 @@ public class EbookService {
         }
         if (book.getPages() == null && metadata.pages() != null) {
             book.setPages(metadata.pages());
+        }
+        if (isBlank(book.getIsbn()) && metadata.hasIsbn()) {
+            book.setIsbn(metadata.isbn());
         }
     }
 
