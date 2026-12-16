@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="t d">
+  <title id="t">MyLibrary</title>
+  <desc id="d">Banner de MyLibrary: título, descripción y una estantería con libros.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14110f"/>
+      <stop offset="0.6" stop-color="#211812"/>
+      <stop offset="1" stop-color="#3a2415"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.35" r="0.55">
+      <stop offset="0" stop-color="#e0a64a" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#e0a64a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="board" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a5230"/>
+      <stop offset="1" stop-color="#4a2f1a"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity="0.28"/>
+      <stop offset="0.25" stop-color="#000" stop-opacity="0"/>
+      <stop offset="0.8" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <rect width="1280" height="320" fill="url(#glow)"/>
+
+  <!-- Texto -->
+  <text x="64" y="138" font-family="Georgia, 'Times New Roman', serif" font-size="88" font-weight="700" fill="#f5e9d3">MyLibrary</text>
+  <rect x="68" y="160" width="84" height="4" rx="2" fill="#e0a64a"/>
+  <text x="66" y="202" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="26" fill="#d9c7a8">Tu biblioteca personal, completa.</text>
+  <text x="66" y="238" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" fill="#a8977c" letter-spacing="0.4">Catálogo · Lector PDF/EPUB · Estadísticas · Sala 3D · PWA sin conexión</text>
+  <text x="66" y="276" font-family="Consolas, 'Courier New', monospace" font-size="16" fill="#e0a64a">Angular 20  ·  Spring Boot 3.4  ·  PostgreSQL  ·  Three.js</text>
+
+  <!-- Estantería -->
+  <g transform="translate(0,0)">
+    <!-- libros -->
+    <g>
+      <rect x="760" y="104" width="40" height="160" rx="3" fill="#8c3b2e"/>
+      <rect x="760" y="104" width="40" height="160" rx="3" fill="url(#shade)"/>
+      <rect x="760" y="128" width="40" height="5" fill="#e0a64a" opacity="0.85"/>
+      <rect x="760" y="226" width="40" height="5" fill="#e0a64a" opacity="0.85"/>
+
+      <rect x="802" y="132" width="34" height="132" rx="3" fill="#2f5d62"/>
+      <rect x="802" y="132" width="34" height="132" rx="3" fill="url(#shade)"/>
+      <rect x="810" y="152" width="18" height="30" rx="2" fill="#f5e9d3" opacity="0.8"/>
+
+      <rect x="838" y="88" width="46" height="176" rx="3" fill="#c8893a"/>
+      <rect x="838" y="88" width="46" height="176" rx="3" fill="url(#shade)"/>
+      <rect x="838" y="112" width="46" height="4" fill="#14110f" opacity="0.55"/>
+      <rect x="838" y="120" width="46" height="2" fill="#14110f" opacity="0.55"/>
+      <rect x="838" y="236" width="46" height="4" fill="#14110f" opacity="0.55"/>
+
+      <rect x="886" y="146" width="30" height="118" rx="3" fill="#4a3b6b"/>
+      <rect x="886" y="146" width="30" height="118" rx="3" fill="url(#shade)"/>
+      <rect x="886" y="170" width="30" height="4" fill="#d9b36c"/>
+
+      <rect x="918" y="76" width="42" height="188" rx="3" fill="#345c7c"/>
+      <rect x="918" y="76" width="42" height="188" rx="3" fill="url(#shade)"/>
+      <rect x="926" y="100" width="26" height="26" rx="13" fill="none" stroke="#f5e9d3" stroke-width="2" opacity="0.8"/>
+      <rect x="918" y="228" width="42" height="5" fill="#f5e9d3" opacity="0.7"/>
+
+      <rect x="962" y="120" width="36" height="144" rx="3" fill="#a3b18a"/>
+      <rect x="962" y="120" width="36" height="144" rx="3" fill="url(#shade)"/>
+      <rect x="962" y="144" width="36" height="4" fill="#3f4a31" opacity="0.7"/>
+      <rect x="962" y="238" width="36" height="4" fill="#3f4a31" opacity="0.7"/>
+
+      <!-- libro inclinado -->
+      <g transform="rotate(14 1052 264)">
+        <rect x="1000" y="104" width="38" height="160" rx="3" fill="#b5523b"/>
+        <rect x="1000" y="104" width="38" height="160" rx="3" fill="url(#shade)"/>
+        <rect x="1000" y="130" width="38" height="5" fill="#e0a64a" opacity="0.85"/>
+        <rect x="1000" y="224" width="38" height="5" fill="#e0a64a" opacity="0.85"/>
+      </g>
+
+      <rect x="1080" y="96" width="44" height="168" rx="3" fill="#6b2d3c"/>
+      <rect x="1080" y="96" width="44" height="168" rx="3" fill="url(#shade)"/>
+      <rect x="1088" y="120" width="28" height="3" fill="#d9b36c"/>
+      <rect x="1088" y="128" width="28" height="3" fill="#d9b36c"/>
+
+      <rect x="1126" y="140" width="32" height="124" rx="3" fill="#3f6b4f"/>
+      <rect x="1126" y="140" width="32" height="124" rx="3" fill="url(#shade)"/>
+      <rect x="1126" y="206" width="32" height="5" fill="#f5e9d3" opacity="0.7"/>
+
+      <rect x="1160" y="82" width="40" height="182" rx="3" fill="#d9b36c"/>
+      <rect x="1160" y="82" width="40" height="182" rx="3" fill="url(#shade)"/>
+      <rect x="1160" y="108" width="40" height="5" fill="#6b2d3c" opacity="0.75"/>
+      <rect x="1160" y="232" width="40" height="5" fill="#6b2d3c" opacity="0.75"/>
+    </g>
+
+    <!-- tabla -->
+    <rect x="730" y="264" width="500" height="16" rx="3" fill="url(#board)"/>
+    <rect x="730" y="264" width="500" height="3" rx="1.5" fill="#a77a4b" opacity="0.7"/>
+    <rect x="742" y="280" width="476" height="10" fill="#000" opacity="0.28"/>
+  </g>
+</svg>
