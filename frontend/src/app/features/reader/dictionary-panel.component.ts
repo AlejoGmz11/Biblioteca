@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
-  afterNextRender,
+  computed,
   effect,
   inject,
   input,
@@ -42,19 +42,10 @@ const MAX_HISTORY = 8;
   selector: 'app-dictionary-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
+  host: { class: 'block h-full' },
   template: `
-    <aside
-      class="flex h-full flex-col border-l border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-      aria-label="Diccionario"
-    >
-      <div class="flex items-center justify-between gap-2 px-4 pt-3">
-        <h2 class="cat-section-label !mb-0">Diccionario</h2>
-        <button type="button" class="icon-btn !h-8 !w-8" (click)="closed.emit()" aria-label="Cerrar diccionario">
-          <app-icon name="x-mark" [size]="14" />
-        </button>
-      </div>
-
-      <form class="px-4 pb-3 pt-2" role="search" (submit)="onSubmit($event)">
+    <div class="flex h-full flex-col" aria-label="Diccionario" role="region">
+      <form class="px-4 pb-3 pt-3" role="search" (submit)="onSubmit($event)">
         <div class="relative">
           <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400" aria-hidden="true">
             <app-icon name="search" [size]="16" />
@@ -154,7 +145,7 @@ const MAX_HISTORY = 8;
           >Ver en la RAE</a>
         } @else {
           <p class="pt-1 text-sm text-slate-500 dark:text-slate-400">
-            {{ canSelect() ? 'Doble clic en una palabra del libro para ver su definición, o escribe una arriba.' : 'Escribe una palabra para ver su definición.' }}
+            {{ hint() }}
           </p>
         }
       </div>
@@ -173,7 +164,7 @@ const MAX_HISTORY = 8;
           </div>
         </div>
       }
-    </aside>
+    </div>
   `
 })
 export class DictionaryPanelComponent {
@@ -182,9 +173,21 @@ export class DictionaryPanelComponent {
 
   /** Palabra pedida desde el libro; cada petición nueva dispara una consulta. */
   readonly request = input<DictionaryRequest | null>(null);
-  /** En PDF no se puede seleccionar texto: solo queda el buscador. */
+  /** Si se puede seleccionar texto en el libro; si no, solo queda el buscador. */
   readonly canSelect = input(true);
+  /** El libro es un PDF sin texto (una imagen escaneada): no hay palabras que seleccionar. */
+  readonly scanned = input(false);
+  /** Escape dentro de la caja: el lector cierra el panel. */
   readonly closed = output<void>();
+
+  protected readonly hint = computed(() => {
+    if (this.scanned()) {
+      return 'Este PDF no tiene texto que se pueda seleccionar (parece una imagen escaneada). Escribe una palabra arriba para ver su definición.';
+    }
+    return this.canSelect()
+      ? 'Doble clic en una palabra del libro para ver su definición, o escribe una arriba.'
+      : 'Escribe una palabra para ver su definición.';
+  });
 
   protected readonly state = signal<PanelState>({ kind: 'empty' });
   protected readonly draft = signal('');
@@ -220,12 +223,11 @@ export class DictionaryPanelComponent {
       }
     });
 
-    // Abierto a mano (sin palabra): el cursor va directo al buscador
-    afterNextRender(() => {
-      if (!this.request()) {
-        this.box()?.nativeElement.focus();
-      }
-    });
+  }
+
+  /** Abierto a mano (sin palabra): el cursor va directo al buscador. */
+  focus(): void {
+    this.box()?.nativeElement.focus();
   }
 
   protected onSubmit(event: Event): void {

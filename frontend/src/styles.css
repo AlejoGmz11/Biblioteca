@@ -253,3 +253,110 @@
       text-slate-400 dark:text-slate-500;
   }
 }
+
+/* ── PDF: página con su capa de texto ──
+   Las reglas de `.textLayer` son las de pdf_viewer.css de pdf.js 6.3 (ese archivo pesa 160 kB y trae el
+   visor entero), escritas sin anidar. El texto de la página es invisible pero se puede seleccionar. */
+.pdf-page {
+  position: relative;
+  flex: none;
+  background: #fff;
+  /* pdf.js dimensiona su capa de texto con estas variables; en su visor las pone la hoja de estilos */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+
+.pdf-page > canvas {
+  display: block;
+}
+
+/* Rectángulos de la búsqueda: encima del texto, sin atrapar el puntero */
+.pdf-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdf-mark {
+  position: absolute;
+  border-radius: 2px;
+  background: rgb(245 158 11 / 0.45);
+  mix-blend-mode: multiply;
+}
+
+.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer span[role='img'] {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.textLayer ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+
+.textLayer br::selection {
+  background: transparent;
+}
+
+/* Mientras se arrastra para seleccionar, evita que la selección salte por los huecos entre renglones */
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.textLayer.selecting .endOfContent {
+  top: 0;
+}

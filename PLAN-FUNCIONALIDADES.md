@@ -2,8 +2,9 @@
 
 Estado: **fases 0 y 1 implementadas** (2026-11-30, ramas `feat/fase-0-base` y `feat/fase-1-orden`),
 **fase 2 implementada** (2026-12-01, rama `feat/fase-2-historial`), **fase 3 implementada**
-(2026-12-09, rama `feat/fase-3-sagas`) y **fase 4 implementada** (2026-12-09, rama `feat/fase-4-isbn`;
-la 4b, el escáner, queda aparte). Las fases 5 y 6 están pendientes.
+(2026-12-09, rama `feat/fase-3-sagas`), **fase 4 implementada** (2026-12-09, rama `feat/fase-4-isbn`;
+la 4b, el escáner, queda aparte) y **fase 5 implementada** (2026-12-10, rama `feat/fase-5-busqueda`).
+La fase 6 está pendiente.
 Fecha del plan: 2026-11-30.
 
 Incluye las funcionalidades 1, 2, 3, 5, 6 y 7. Quedan fuera la importación CSV, el resumen anual,
@@ -514,6 +515,67 @@ degrada bien si el proveedor falla.
 ---
 
 ## Fase 5 — Buscar en el libro y diccionario en PDF
+
+**Hecha el 2026-12-10** en `feat/fase-5-busqueda`. Diferencias con lo planeado y notas:
+
+- **Un solo motor de comparación** (`core/utils/search-text.ts`) para EPUB y PDF: sin tildes ni
+  mayúsculas, la ñ se conserva, ligaduras separadas, guiones blandos y caracteres de ancho cero
+  fuera, comillas y guiones tipográficos unificados, espacios colapsados. Cada letra normalizada
+  recuerda su lugar en el texto original, así el extracto y la marca salen del texto tal como está
+  escrito. Un separador de bloque impide que una coincidencia cruce dos párrafos. Mínimo 2 letras y
+  tope de 200 (se pide uno más para saber si había más).
+- **EPUB (5.1)**: cada sección se carga aparte (`book.load`), se recorren sus nodos de texto y el
+  CFI sale de `section.cfiFromRange`, sin tocar el documento que está en pantalla (un test lo
+  comprueba y otro va y vuelve del CFI a la palabra). Encuentra palabras partidas entre nodos
+  («can<b>ci</b>ón»), con guion blando y con ligadura.
+- **PDF (5.2 y 5.3)**: cada página es una caja con lienzo, capa de texto de pdf.js (`TextLayer`) y
+  una capa de rectángulos. De `pdf_viewer.css` se copiaron solo las reglas `.textLayer`, aplanadas
+  (sin CSS anidado). El modo continuo ahora libera las páginas lejanas: recorriendo las 40 páginas
+  de prueba nunca hubo más de 3 lienzos vivos. El seguimiento del scroll mide con
+  `getBoundingClientRect` contra el contenedor. Se pasan `cMapUrl`, `standardFontDataUrl`,
+  `wasmUrl` e `iccUrl`, y `angular.json` copia esas cuatro carpetas a `/assets/pdfjs` (unos 4 MB
+  más en `dist`). En el service worker van como grupo **perezoso**: se guardan la primera vez que se
+  piden, no al instalar, así que un PDF que necesite un recurso que nunca se pidió con conexión no
+  lo tendrá sin conexión.
+- **Búsqueda en PDF**: un guion al final de línea seguido de minúscula se trata como guion blando
+  («pala-bra» se encuentra como «palabra»). Cede el hilo cada 12 ms, muestra el avance
+  («120 de 900 páginas») y se cancela.
+- **Diccionario en PDF**: se reutiliza `extractWord` y se suma `wordFromSelection`, que une las
+  palabras cortadas con guion al final de línea. En el celular no hay un doble clic confiable, así
+  que se escucha el cambio de selección (con 350 ms de espera) y vale también seleccionar con el
+  dedo. El deslizamiento para pasar de página se ignora si hay texto seleccionado o la página tiene
+  scroll horizontal.
+- **PDF escaneado**: se mira el texto de hasta seis páginas repartidas (1, 2, 3, la del medio y las
+  dos últimas); si no hay, el diccionario y la búsqueda avisan «parece un PDF escaneado». Sin
+  reconocimiento óptico.
+- **Panel único** con tres pestañas (Índice, Buscar, Diccionario), siempre montado y oculto cuando
+  está cerrado para no perder la búsqueda ni la palabra al cambiar de pestaña. Por debajo de
+  1024 px va encima del libro y se aparta al elegir un resultado o un capítulo. En el celular, el
+  menú «Más» trae el tamaño de letra (o el zoom), el tema y la descarga. `Ctrl+F` (o `Cmd+F`) abre
+  la búsqueda, también con el foco dentro del marco del EPUB, y `Escape` cierra primero el panel.
+  Los textos nuevos están en «tú», como el resto del lector.
+- **Modo exploración**: ir a un resultado no guarda la posición ni cuenta como lectura hasta que
+  sigas leyendo ahí. Aparece «Volver a donde estabas» / «Seguir leyendo aquí». En EPUB la
+  coincidencia queda marcada 3,5 s; en PDF, con un rectángulo sobre la palabra.
+- **Contraste**: una auditoría automática de todo el texto del panel y de la barra de exploración
+  (mínimo 4,5:1, en claro y oscuro) encontró cuatro textos de la interfaz nueva por debajo, y se
+  corrigieron: los botones de la barra de exploración (4,3:1) y la marca del resultado (4,48:1) en
+  oscuro, y la etiqueta del capítulo (4,43:1) en claro. **Queda el botón «Buscar»**: usa la clase
+  compartida `.btn-primary`, que en modo oscuro da 2,82:1 (texto casi negro sobre el marrón del
+  acento). No se cambió aquí porque toca todos los botones principales de la app en oscuro, y no se
+  midió en las otras pantallas.
+- Medido con libros generados para la prueba, no con los tuyos: buscar «cancion» en un PDF de
+  600 páginas tardó 4,5 s y en un EPUB de 300 secciones, 1,9 s; durante la búsqueda el cuadro más
+  lento de la pantalla fue de 18 ms.
+- Tests: frontend 435/435 (eran 289); el backend no cambió y no se volvió a correr. Prueba en
+  navegador contra servicios desechables: 47/47 (Ctrl+F, resultados con tildes, mayúsculas, ñ,
+  guion blando, ligadura y palabra partida entre nodos; exploración y vuelta sin tocar la posición
+  guardada ni las lecturas; índice; doble clic en EPUB y en PDF; rectángulo sobre la palabra; modo
+  continuo liberando páginas; PDF escaneado; contraste en claro y oscuro; móvil con el menú «Más»;
+  selección de una palabra de un PDF; sin errores de JavaScript) y otra de libros grandes, 5/5.
+- No se probó en un celular real: en el emulador de 390 px la palabra del PDF se seleccionó por
+  código, no con el dedo, así que el comportamiento del asa de selección en iOS y Android queda sin
+  confirmar. Tampoco se probó con tus EPUB y PDF reales.
 
 Según mis notas tus ebooks reales son EPUB, así que el orden interno es: **5.1** búsqueda EPUB,
 **5.2** texto seleccionable y diccionario en PDF, **5.3** búsqueda PDF.
