@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  Injector,
   NgZone,
   afterNextRender,
   computed,
@@ -30,10 +31,16 @@ import { isUnreachable } from '../../core/utils/http-errors';
 import { localDay } from '../../core/utils/local-date';
 import { newId } from '../../core/utils/new-id';
 import { IconComponent } from '../../shared/components/icon.component';
+import { ClickOutsideDirective } from '../../shared/directives/click-outside.directive';
+import { BookSearcher, ReaderPoint, SearchHit } from './book-search';
 import { DictionaryPanelComponent, DictionaryRequest } from './dictionary-panel.component';
 import { EpubReaderComponent, EpubTocItem, ReadingProgress } from './epub-reader.component';
+import { ExploreBarComponent } from './explore-bar.component';
 import { PdfChapter, PdfReaderComponent } from './pdf-reader.component';
+import { PanelTab, ReaderPanelComponent } from './reader-panel.component';
 import { ReaderNoticeComponent } from './reader-notice.component';
+import { ReaderSearchComponent } from './reader-search.component';
+import { ReaderTocComponent, ReaderTocItem } from './reader-toc.component';
 import { ReadingTracker, Span } from './reading-tracker';
 
 /** Espera sin pasar página antes de guardar la posición. */
@@ -55,10 +62,15 @@ const FLUSH_WAIT_MS = 3000;
   imports: [
     RouterLink,
     IconComponent,
+    ClickOutsideDirective,
     PdfReaderComponent,
     EpubReaderComponent,
     DictionaryPanelComponent,
-    ReaderNoticeComponent
+    ExploreBarComponent,
+    ReaderNoticeComponent,
+    ReaderPanelComponent,
+    ReaderSearchComponent,
+    ReaderTocComponent
   ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
@@ -147,24 +159,39 @@ const FLUSH_WAIT_MS = 3000;
               <app-icon name="plus" [size]="16" />
             </button>
           </div>
+        }
+
+        <!-- Las tres pestañas del panel lateral: cada botón lo abre en la suya o lo cierra si ya está ahí -->
+        @if (hasToc()) {
           <button
             type="button"
-            class="icon-btn"
-            (click)="tocOpen.set(!tocOpen())"
-            [attr.aria-expanded]="tocOpen()"
-            aria-controls="reader-toc"
+            [class]="panelButtonClass('toc')"
+            (click)="togglePanel('toc')"
+            [attr.aria-pressed]="panel() === 'toc'"
+            aria-controls="reader-panel"
             aria-label="Índice"
+            title="Índice"
           >
             <app-icon name="list" [size]="16" />
           </button>
         }
-
         <button
           type="button"
-          [class]="dictOpen() ? 'icon-btn bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300' : 'icon-btn'"
-          (click)="toggleDictionary()"
-          [attr.aria-pressed]="dictOpen()"
-          aria-controls="reader-dictionary"
+          [class]="panelButtonClass('search')"
+          (click)="togglePanel('search')"
+          [attr.aria-pressed]="panel() === 'search'"
+          aria-controls="reader-panel"
+          aria-label="Buscar en el libro"
+          title="Buscar en el libro (Ctrl+F)"
+        >
+          <app-icon name="search" [size]="16" />
+        </button>
+        <button
+          type="button"
+          [class]="panelButtonClass('dictionary')"
+          (click)="togglePanel('dictionary')"
+          [attr.aria-pressed]="panel() === 'dictionary'"
+          aria-controls="reader-panel"
           aria-label="Diccionario"
           title="Diccionario"
         >
@@ -172,15 +199,75 @@ const FLUSH_WAIT_MS = 3000;
         </button>
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn !hidden sm:!inline-flex"
           (click)="theme.toggle()"
           [attr.aria-label]="theme.darkMode() ? 'Activar modo claro' : 'Activar modo oscuro'"
         >
           <app-icon [name]="theme.darkMode() ? 'sun' : 'moon'" [size]="16" />
         </button>
-        <button type="button" class="icon-btn" (click)="download()" [disabled]="downloading()" aria-label="Descargar archivo">
+        <button type="button" class="icon-btn !hidden sm:!inline-flex" (click)="download()" [disabled]="downloading()" aria-label="Descargar archivo">
           <app-icon name="download" [size]="16" />
         </button>
+
+        <!-- En pantallas chicas no hay sitio para tantos botones: lo menos usado va en «Más» -->
+        <div class="relative sm:hidden" (appClickOutside)="moreOpen.set(false)">
+          <button
+            type="button"
+            class="icon-btn"
+            (click)="moreOpen.set(!moreOpen())"
+            [attr.aria-expanded]="moreOpen()"
+            aria-haspopup="menu"
+            aria-label="Más opciones"
+          >
+            <app-icon name="ellipsis-horizontal" [size]="16" />
+          </button>
+          @if (moreOpen()) {
+            <div
+              role="menu"
+              aria-label="Más opciones"
+              class="absolute right-0 top-full z-30 mt-1 w-60 rounded-xl border border-slate-200 bg-white p-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-800"
+            >
+              @if (book()?.ebookFormat === 'EPUB') {
+                <div class="flex items-center justify-between px-2 py-1" role="group" aria-label="Tamaño de letra">
+                  <span>Tamaño de letra</span>
+                  <span class="control-pill">
+                    <button type="button" class="icon-btn" (click)="fontBy(-10)" [disabled]="fontSize() <= 70" aria-label="Letra más pequeña">
+                      <app-icon name="minus" [size]="16" />
+                    </button>
+                    <span class="w-11 text-center text-xs tabular-nums">{{ fontSize() }} %</span>
+                    <button type="button" class="icon-btn" (click)="fontBy(10)" [disabled]="fontSize() >= 200" aria-label="Letra más grande">
+                      <app-icon name="plus" [size]="16" />
+                    </button>
+                  </span>
+                </div>
+              }
+              @if (book()?.ebookFormat === 'PDF') {
+                <div class="flex items-center justify-between px-2 py-1" role="group" aria-label="Zoom">
+                  <span>Zoom</span>
+                  <span class="control-pill">
+                    <button type="button" class="icon-btn" (click)="zoomBy(-0.2)" [disabled]="zoom() <= 0.6" aria-label="Reducir">
+                      <app-icon name="minus" [size]="16" />
+                    </button>
+                    <button type="button" class="icon-btn" (click)="zoom.set(1)" aria-label="Ajustar al ancho">
+                      <app-icon name="arrows-expand" [size]="16" />
+                    </button>
+                    <button type="button" class="icon-btn" (click)="zoomBy(0.2)" [disabled]="zoom() >= 3" aria-label="Ampliar">
+                      <app-icon name="plus" [size]="16" />
+                    </button>
+                  </span>
+                </div>
+              }
+              <button type="button" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-700" (click)="theme.toggle(); moreOpen.set(false)">
+                <app-icon [name]="theme.darkMode() ? 'sun' : 'moon'" [size]="16" />
+                {{ theme.darkMode() ? 'Activar modo claro' : 'Activar modo oscuro' }}
+              </button>
+              <button type="button" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-700" [disabled]="downloading()" (click)="download(); moreOpen.set(false)">
+                <app-icon name="download" [size]="16" />
+                Descargar archivo
+              </button>
+            </div>
+          }
+        </div>
       </header>
 
       <!-- Área de lectura: el libro y, si está abierto, el diccionario a la derecha -->
@@ -216,12 +303,15 @@ const FLUSH_WAIT_MS = 3000;
               <div class="min-h-0 flex-1">
                 @if (book()?.ebookFormat === 'PDF') {
                   <app-pdf-reader
+                    #pdfReader
                     [data]="data()!"
                     [mode]="mode()"
                     [zoom]="zoom()"
                     [(page)]="page"
                     (totalPages)="totalPages.set($event)"
                     (outlineLoaded)="pdfChapters.set($event)"
+                    (wordSelected)="lookupWord($event)"
+                    (textAvailable)="pdfHasText.set($event)"
                   />
                 } @else if (book()?.ebookFormat === 'EPUB') {
                   <app-epub-reader
@@ -231,6 +321,8 @@ const FLUSH_WAIT_MS = 3000;
                     [dark]="theme.darkMode()"
                     [fontSize]="fontSize()"
                     (wordSelected)="lookupWord($event)"
+                    (searchRequested)="openPanel('search')"
+                    (escapePressed)="onEscape()"
                     (locationChange)="onLocation($event)"
                     (chapterChange)="chapter.set($event)"
                     (tocLoaded)="toc.set($event)"
@@ -256,70 +348,60 @@ const FLUSH_WAIT_MS = 3000;
             </button>
           </div>
 
-          <!-- Índice EPUB -->
-          @if (tocOpen()) {
-            <nav
-              id="reader-toc"
-              aria-label="Índice del libro"
-              class="absolute inset-y-0 left-0 z-10 w-72 max-w-[85vw] overflow-y-auto border-r border-slate-200 bg-white p-3 shadow-lg dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div class="mb-2 flex items-center justify-between pl-2">
-                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Índice</p>
-                <button type="button" class="icon-btn !h-8 !w-8" (click)="tocOpen.set(false)" aria-label="Cerrar índice">
-                  <app-icon name="x-mark" [size]="14" />
-                </button>
-              </div>
-              @if (toc().length === 0) {
-                <p class="px-2 text-xs text-slate-500 dark:text-slate-400">Este libro no incluye índice.</p>
+          @if (exploring()) {
+            <app-explore-bar (back)="backToWhereIWas()" (stay)="keepReadingHere()" />
+          } @else {
+            @switch (notice()) {
+              @case ('started') {
+                <app-reader-notice
+                  message="Lo marcamos como «Leyendo»."
+                  actionLabel="Deshacer"
+                  (action)="undoStart()"
+                  (dismissed)="notice.set(null)"
+                />
               }
-              <ul class="space-y-0.5" role="list">
-                @for (item of toc(); track $index) {
-                  <li>
-                    <button
-                      type="button"
-                      [class]="tocItemClass(item)"
-                      [attr.aria-current]="item.label === chapter() ? 'true' : null"
-                      [style.padding-left.rem]="0.5 + item.level * 0.75"
-                      (click)="goToChapter(item)"
-                    >
-                      {{ item.label }}
-                    </button>
-                  </li>
-                }
-              </ul>
-            </nav>
-          }
-
-          @switch (notice()) {
-            @case ('started') {
-              <app-reader-notice
-                message="Lo marcamos como «Leyendo»."
-                actionLabel="Deshacer"
-                (action)="undoStart()"
-                (dismissed)="notice.set(null)"
-              />
-            }
-            @case ('end') {
-              <app-reader-notice
-                message="Llegaste al final."
-                actionLabel="Marcar como terminado"
-                (action)="markFinished()"
-                (dismissed)="notice.set(null)"
-              />
+              @case ('end') {
+                <app-reader-notice
+                  message="Llegaste al final."
+                  actionLabel="Marcar como terminado"
+                  (action)="markFinished()"
+                  (dismissed)="notice.set(null)"
+                />
+              }
             }
           }
         }
       </div>
 
-      @if (dictOpen() && data() && !error()) {
-        <!-- Desde lg el libro cede ancho al panel; en pantallas chicas el panel se superpone -->
-        <app-dictionary-panel
-          id="reader-dictionary"
-          class="absolute inset-y-0 right-0 z-20 w-80 max-w-[90vw] shadow-lg lg:static lg:z-auto lg:w-[22rem] lg:max-w-none lg:shrink-0 lg:shadow-none"
-          [request]="dictRequest()"
-          [canSelect]="book()?.ebookFormat === 'EPUB'"
-          (closed)="closeDictionary()"
-        />
+      @if (data() && !error()) {
+        <!-- Panel lateral con pestañas. Siempre montado: la búsqueda y el diccionario no pierden lo que
+             llevan al cerrarlo. Desde lg el libro cede ancho al panel; en pantallas chicas se superpone -->
+        <div id="reader-panel" [class]="panelWrapperClass()">
+          <app-reader-panel [tabs]="tabs()" [active]="activeTab()" (selected)="selectTab($event)" (closed)="closePanel()">
+            @if (hasToc()) {
+              <div role="tabpanel" id="reader-tabpanel-toc" aria-labelledby="reader-tab-toc" class="h-full" [class.hidden]="activeTab() !== 'toc'">
+                <app-reader-toc [items]="tocItems()" [current]="currentTocIndex()" (chosen)="goToTocItem($event)" />
+              </div>
+            }
+            <div role="tabpanel" id="reader-tabpanel-search" aria-labelledby="reader-tab-search" class="h-full" [class.hidden]="activeTab() !== 'search'">
+              <app-reader-search
+                [searcher]="searcher()"
+                [unit]="isPdf() ? 'páginas' : 'secciones'"
+                [noTextHint]="isPdf() ? 'parece un PDF escaneado' : ''"
+                (hitSelected)="onHit($event)"
+                (escape)="closePanel()"
+              />
+            </div>
+            <div role="tabpanel" id="reader-tabpanel-dictionary" aria-labelledby="reader-tab-dictionary" class="h-full" [class.hidden]="activeTab() !== 'dictionary'">
+              <app-dictionary-panel
+                [request]="dictRequest()"
+                [canSelect]="canSelectText()"
+                [scanned]="pdfScanned()"
+                (closed)="closePanel()"
+              />
+            </div>
+          </app-reader-panel>
+        </div>
       }
       </div>
 
@@ -369,10 +451,53 @@ export class ReaderPage {
   protected readonly fontSize = signal(100);
   protected readonly chapter = signal<string | null>(null);
   protected readonly toc = signal<EpubTocItem[]>([]);
-  protected readonly tocOpen = signal(false);
   protected readonly epub = viewChild<EpubReaderComponent>('epubReader');
+  protected readonly pdf = viewChild<PdfReaderComponent>('pdfReader');
 
   protected readonly isPdf = computed(() => this.book()?.ebookFormat === 'PDF');
+
+  // Panel lateral: índice, búsqueda y diccionario
+  /** La pestaña abierta; null con el panel cerrado. */
+  protected readonly panel = signal<PanelTab | null>(null);
+  /** La última pestaña que se vio: al volver a abrir el panel sigue en ella. */
+  private readonly lastTab = signal<PanelTab>('search');
+  protected readonly activeTab = computed(() => this.panel() ?? this.lastTab());
+  protected readonly moreOpen = signal(false);
+  private readonly searchTab = viewChild(ReaderSearchComponent);
+  private readonly dictionaryTab = viewChild(DictionaryPanelComponent);
+  private readonly injector = inject(Injector);
+
+  /** Un PDF sin índice no tiene pestaña de índice; un EPUB siempre (dice que no trae). */
+  protected readonly hasToc = computed(() => !this.isPdf() || this.pdfChapters().length > 0);
+  protected readonly tabs = computed<PanelTab[]>(() => (this.hasToc() ? ['toc', 'search', 'dictionary'] : ['search', 'dictionary']));
+  /** Quien recorre el libro para buscar: el visor del formato abierto. */
+  protected readonly searcher = computed<BookSearcher | null>(() => (this.isPdf() ? this.pdf() : this.epub()) ?? null);
+  /** Con el panel cerrado no ocupa sitio; desde lg el libro cede ancho y en pantallas chicas se superpone. */
+  protected readonly panelWrapperClass = computed(() =>
+    this.panel()
+      ? 'absolute inset-y-0 right-0 z-20 w-80 max-w-[90vw] shadow-lg lg:static lg:z-auto lg:w-[22rem] lg:max-w-none lg:shrink-0 lg:shadow-none'
+      : 'hidden'
+  );
+  /** Si el PDF tiene texto: null hasta que se mira, falso si es solo imagen (escaneado). */
+  protected readonly pdfHasText = signal<boolean | null>(null);
+  protected readonly pdfScanned = computed(() => this.isPdf() && this.pdfHasText() === false);
+  /** En un EPUB siempre se puede seleccionar; en un PDF, si tiene texto. */
+  protected readonly canSelectText = computed(() => !this.isPdf() || this.pdfHasText() !== false);
+
+  protected readonly tocItems = computed<ReaderTocItem[]>(() =>
+    this.isPdf()
+      ? this.pdfChapters().map((chapter) => ({ label: chapter.title, level: 0, key: chapter.page }))
+      : this.toc().map((item) => ({ label: item.label, level: item.level, key: item.href }))
+  );
+  /** La entrada del capítulo abierto: en un PDF, la última que empieza en la página actual o antes. */
+  protected readonly currentTocIndex = computed(() => {
+    if (this.isPdf()) {
+      const page = this.page();
+      return this.pdfChapters().reduce((current, chapter, index) => (chapter.page <= page ? index : current), -1);
+    }
+    const label = this.chapter();
+    return label ? this.toc().findIndex((item) => item.label === label) : -1;
+  });
 
   // Progreso (pie estilo Apple Books)
   protected readonly pdfChapters = signal<PdfChapter[]>([]);
@@ -446,6 +571,11 @@ export class ReaderPage {
       const total = this.totalPages();
       if (this.isPdf() && total > 0) {
         untracked(() => {
+          if (this.exploring()) {
+            // Ir a un resultado no es avanzar; cualquier otra página sí: se sigue leyendo desde ahí
+            if (page === this.exploreTarget) return;
+            this.leaveExploring();
+          }
           this.onPdfPage(page);
           this.onScreen({ from: (page - 1) / total, to: page / total }, page === total);
         });
@@ -470,16 +600,18 @@ export class ReaderPage {
   }
 
   onKeydown(event: KeyboardEvent): void {
+    // Ctrl+F busca dentro del libro, no en la página del navegador (también dentro del marco del EPUB)
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+      if (this.data() && !this.error()) {
+        event.preventDefault();
+        this.openPanel('search');
+      }
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return;
     if (event.key === 'Escape') {
-      if (this.dictOpen()) {
-        this.closeDictionary();
-      } else if (this.tocOpen()) {
-        this.tocOpen.set(false);
-      } else {
-        void this.router.navigate(['/books', this.id()]);
-      }
+      this.onEscape();
       return;
     }
     if (this.isPdf()) {
@@ -491,30 +623,136 @@ export class ReaderPage {
     }
   }
 
-  // --- diccionario ---
-
-  protected readonly dictOpen = signal(false);
-  protected readonly dictRequest = signal<DictionaryRequest | null>(null);
-  private dictSeq = 0;
-
-  /** Palabra seleccionada en el libro: abre el panel y la busca. */
-  protected lookupWord(word: string): void {
-    this.dictRequest.set({ word, id: ++this.dictSeq });
-    this.dictOpen.set(true);
-  }
-
-  protected toggleDictionary(): void {
-    if (this.dictOpen()) {
-      this.closeDictionary();
+  /** Escape: primero se cierra lo que está abierto (el menú, el panel) y, si no hay nada, se sale del lector. */
+  protected onEscape(): void {
+    if (this.moreOpen()) {
+      this.moreOpen.set(false);
+    } else if (this.panel()) {
+      this.closePanel();
     } else {
-      this.dictOpen.set(true);
+      void this.router.navigate(['/books', this.id()]);
     }
   }
 
-  protected closeDictionary(): void {
-    this.dictOpen.set(false);
-    // Sin esto, al reabrirlo a mano volvería a buscar la última palabra
-    this.dictRequest.set(null);
+  // --- panel lateral ---
+
+  protected panelButtonClass(tab: PanelTab): string {
+    return this.panel() === tab
+      ? 'icon-btn bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300'
+      : 'icon-btn';
+  }
+
+  /** Abre el panel en una pestaña y deja el cursor donde se va a escribir. */
+  protected openPanel(tab: PanelTab, focus = true): void {
+    this.moreOpen.set(false);
+    this.panel.set(tab);
+    this.lastTab.set(tab);
+    if (!focus) return;
+    // El panel se muestra en el próximo ciclo: el foco a un elemento oculto no llegaría
+    afterNextRender(
+      () => {
+        if (tab === 'search') this.searchTab()?.focus();
+        else if (tab === 'dictionary') this.dictionaryTab()?.focus();
+      },
+      { injector: this.injector }
+    );
+  }
+
+  /** El botón de la barra: abre la pestaña o, si ya está a la vista, cierra el panel. */
+  protected togglePanel(tab: PanelTab): void {
+    if (this.panel() === tab) this.closePanel();
+    else this.openPanel(tab);
+  }
+
+  protected selectTab(tab: PanelTab): void {
+    this.openPanel(tab, false);
+  }
+
+  protected closePanel(): void {
+    this.panel.set(null);
+  }
+
+  /** Pantallas donde el panel se superpone al libro en lugar de quitarle ancho. */
+  private isCompactLayout(): boolean {
+    return typeof window !== 'undefined' && !window.matchMedia('(min-width: 1024px)').matches;
+  }
+
+  // --- diccionario ---
+
+  protected readonly dictRequest = signal<DictionaryRequest | null>(null);
+  private dictSeq = 0;
+
+  /** Palabra seleccionada en el libro: abre el diccionario y la busca. */
+  protected lookupWord(word: string): void {
+    this.dictRequest.set({ word, id: ++this.dictSeq });
+    this.openPanel('dictionary', false);
+  }
+
+  // --- buscar en el libro y modo exploración ---
+
+  /**
+   * Mientras se miran resultados no se guarda la posición ni cuenta como lectura: se sigue leyendo
+   * (pasando de página) o se vuelve a donde se estaba.
+   */
+  protected readonly exploring = signal(false);
+  private returnPoint: ReaderPoint | null = null;
+  /** La página de PDF a la que se saltó: llegar a ella no es moverse. */
+  private exploreTarget: number | null = null;
+
+  protected async onHit(hit: SearchHit): Promise<void> {
+    const searcher = this.searcher();
+    if (!searcher) return;
+    if (!this.exploring()) {
+      this.returnPoint = searcher.point();
+      this.exploring.set(true);
+    }
+    // Lo que estaba a la vista deja de contar apenas se salta
+    this.tracker.show(null);
+    if (typeof hit.target === 'object') this.exploreTarget = hit.target.page;
+    await searcher.open(hit);
+    // Con el panel encima del libro hay que apartarlo para ver el resultado
+    if (this.isCompactLayout()) this.closePanel();
+  }
+
+  protected async backToWhereIWas(): Promise<void> {
+    const point = this.returnPoint;
+    const searcher = this.searcher();
+    if (point && searcher) {
+      if ('page' in point) this.exploreTarget = point.page;
+      await searcher.returnTo(point);
+    }
+    this.leaveExploring();
+    this.resumeTracking();
+  }
+
+  /** El resultado pasa a ser la lectura: se guarda como posición y se empieza a contar. */
+  protected keepReadingHere(): void {
+    this.leaveExploring();
+    if (this.isPdf()) {
+      this.track({ currentPage: this.page() });
+    } else {
+      const point = this.searcher()?.point();
+      if (point && 'cfi' in point) this.track({ ebookLocation: point.cfi });
+    }
+    this.resumeTracking();
+  }
+
+  private leaveExploring(): void {
+    this.exploring.set(false);
+    this.returnPoint = null;
+    this.exploreTarget = null;
+  }
+
+  /** Vuelve a contar lo que está a la vista, sin esperar a que cambie. */
+  private resumeTracking(): void {
+    if (this.isPdf()) {
+      const page = this.page();
+      const total = this.totalPages();
+      if (total > 0) this.onScreen({ from: (page - 1) / total, to: page / total }, page === total);
+      return;
+    }
+    const progress = this.epubProgress();
+    if (progress) this.onScreen(progress.span ?? null, progress.atEnd ?? false);
   }
 
   /** Pasa página hacia atrás (−1) o hacia delante (+1) en cualquiera de los dos formatos. */
@@ -532,14 +770,6 @@ export class ReaderPage {
   protected canTurnPage(direction: 1 | -1): boolean {
     if (!this.isPdf()) return true;
     return direction > 0 ? this.page() < this.totalPages() : this.page() > 1;
-  }
-
-  /** Entrada del índice; la del capítulo abierto queda resaltada. */
-  protected tocItemClass(item: EpubTocItem): string {
-    const base = 'w-full rounded-lg px-2 py-1.5 text-left text-sm transition-colors ';
-    return item.label === this.chapter()
-      ? base + 'bg-primary-50 font-semibold text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
-      : base + 'hover:bg-slate-100 dark:hover:bg-slate-800';
   }
 
   // --- PDF ---
@@ -574,12 +804,19 @@ export class ReaderPage {
   onLocation(cfi: string): void {
     // Pasar página dentro del iframe del libro también es usar la app
     this.sessionTimeout.markActivity();
+    // Solo llega aquí lo que hizo quien lee, no un salto a un resultado: se sigue leyendo desde ahí
+    if (this.exploring()) this.leaveExploring();
     this.track({ ebookLocation: cfi });
   }
 
-  goToChapter(item: EpubTocItem): void {
-    this.tocOpen.set(false);
-    void this.epub()?.goTo(item.href).then((opened) => {
+  /** Abre una entrada del índice. En pantallas chicas el panel tapa el libro: se aparta. */
+  protected goToTocItem(item: ReaderTocItem): void {
+    if (this.isCompactLayout()) this.closePanel();
+    if (typeof item.key === 'number') {
+      this.goToPage(item.key);
+      return;
+    }
+    void this.epub()?.goTo(item.key).then((opened) => {
       if (!opened) this.toast.error('No se pudo abrir ese capítulo');
     });
   }
@@ -732,6 +969,11 @@ export class ReaderPage {
   }
 
   private onScreen(span: Span | null, atEnd: boolean): void {
+    if (this.exploring()) {
+      // Mirar un resultado no cuenta como lectura ni sugiere terminar el libro
+      this.tracker.show(null);
+      return;
+    }
     this.tracker.show(span);
     this.startReadingIfPending();
     if (atEnd) this.suggestFinishing();

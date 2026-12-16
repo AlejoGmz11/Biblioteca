@@ -16,6 +16,10 @@ import type Book from 'epubjs/types/book';
 import type Rendition from 'epubjs/types/rendition';
 import type { NavItem } from 'epubjs/types/navigation';
 import type Section from 'epubjs/types/section';
+import { normalizeQuery } from '../../core/utils/search-text';
+import { BookSearcher, MAX_HITS, ReaderPoint, SearchHandlers, SearchHit, SearchRun } from './book-search';
+import { SearchableSection, searchSections } from './epub-search';
+import { extractWord } from './reader-words';
 import type { Span } from './reading-tracker';
 
 export interface EpubTocItem {
@@ -72,21 +76,17 @@ const PAPER = {
   dark: { paper: '#1d2318', text: '#e6e2d6', link: '#c9a97f', selection: '#936639', selectionText: '#fefae0' }
 } as const;
 
-/**
- * Palabra suelta de lo seleccionado en el libro, sin espacios ni signos alrededor
- * (un doble clic en Windows selecciona también el espacio final). Devuelve null si
- * es otra cosa: varias palabras, números o un trozo demasiado largo.
- */
-export function extractWord(selection: string): string | null {
-  const word = selection.trim().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
-  return /^\p{L}[\p{L}'’-]{0,59}$/u.test(word) ? word : null;
-}
-
 /** Espera tras el último cambio de tamaño del visor antes de volver a maquetar. */
+// La selección de una palabra se reparte entre los visores: vive en reader-words.ts
+export { extractWord };
+
 const RESIZE_DEBOUNCE_MS = 150;
 
 /** Margen para que el libro termine de maquetarse antes de recolocar un ancla o un CFI. */
 const LAYOUT_SETTLE_MS = 150;
+
+/** Cuánto queda marcado un resultado de la búsqueda al llegar a él. */
+const HIT_MARK_MS = 3500;
 
 /** Forma del evento `relocated` de epub.js (solo lo que usamos). */
 interface EpubLocation {
@@ -134,7 +134,7 @@ function resolveAgainst(basePath: string, href: string): string {
     </div>
   `
 })
-export class EpubReaderComponent {
+export class EpubReaderComponent implements BookSearcher {
   private readonly zone = inject(NgZone);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -152,6 +152,10 @@ export class EpubReaderComponent {
   readonly loaded = output<void>();
   /** Palabra suelta seleccionada en el libro (para el diccionario). */
   readonly wordSelected = output<string>();
+  /** Ctrl+F dentro del libro: el navegador no puede buscar en el marco, así que lo pide el lector. */
+  readonly searchRequested = output<void>();
+  /** Escape dentro del libro: el marco se queda con la tecla y no llega a la página. */
+  readonly escapePressed = output<void>();
   /** Clave para cachear las localizaciones en localStorage (p. ej. el id del libro). */
   readonly cacheKey = input<string | null>(null);
 
@@ -163,6 +167,12 @@ export class EpubReaderComponent {
   private book: Book | null = null;
   private rendition: Rendition | null = null;
   private toc: EpubTocItem[] = [];
+  /** Posición en el libro de la sección a la que lleva cada entrada del índice (-1 si no se encuentra). */
+  private tocSections: number[] = [];
+  private destroyed = false;
+  /** El resultado de la búsqueda que está marcado en la página, y el temporizador que lo desmarca. */
+  private markedCfi: string | null = null;
+  private markTimer: ReturnType<typeof setTimeout> | null = null;
   private locationsReady = false;
   private lastLocation: EpubLocation | null = null;
   /**
@@ -192,6 +202,8 @@ export class EpubReaderComponent {
     effect(() => this.applyFontSize(this.fontSize()));
 
     this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      if (this.markTimer) clearTimeout(this.markTimer);
       this.resizeObserver?.disconnect();
       if (this.resizeTimer) clearTimeout(this.resizeTimer);
       this.rendition?.destroy();
@@ -385,6 +397,7 @@ export class EpubReaderComponent {
 
       const navigation = await this.book.loaded.navigation;
       this.toc = this.flatten(navigation.toc, 0);
+      this.tocSections = this.toc.map((item) => this.findSection(item.href.split('#')[0])?.index ?? -1);
       this.tocLoaded.emit(this.toc);
 
       const start = this.initialLocation();
@@ -538,8 +551,133 @@ export class EpubReaderComponent {
   }
 
   private onKey(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      this.searchRequested.emit();
+      return;
+    }
+    if (event.key === 'Escape') {
+      this.escapePressed.emit();
+      return;
+    }
     if (event.key === 'ArrowRight' || event.key === 'PageDown') this.next();
     if (event.key === 'ArrowLeft' || event.key === 'PageUp') this.prev();
+  }
+
+  // --- búsqueda dentro del libro ---
+
+  /**
+   * Busca en todas las secciones con el motor propio ({@link searchSections}): epub.js no cruza
+   * nodos de texto, no ignora las tildes y entrega como mucho una coincidencia por ventana de nodos.
+   */
+  search(query: string, handlers: SearchHandlers): SearchRun {
+    const needle = normalizeQuery(query);
+    const book = this.book;
+    let cancelled = false;
+    const run: SearchRun = { cancel: () => (cancelled = true) };
+    if (!book || !needle) {
+      queueMicrotask(() => handlers.onDone({ truncated: false, noText: false }));
+      return run;
+    }
+
+    const sections: SearchableSection[] = [];
+    book.spine.each((section: Section) =>
+      sections.push({
+        index: section.index,
+        // El documento se pide aparte: el que epub.js guarda en la sección es el de la pantalla
+        load: () => book.load(section.url) as Promise<Document>,
+        cfiFromRange: (range) => section.cfiFromRange(range)
+      })
+    );
+    searchSections(sections, needle, {
+      limit: MAX_HITS,
+      isCancelled: () => cancelled || this.destroyed,
+      labelFor: (section) => this.labelForSection(section.index),
+      onHits: (hits) => handlers.onHits(hits),
+      onProgress: (done, total) => handlers.onProgress(done, total)
+    })
+      .then((summary) => {
+        if (!cancelled && !this.destroyed) handlers.onDone(summary);
+      })
+      .catch((error) => {
+        console.warn('No se pudo buscar en el libro', error);
+        if (!cancelled && !this.destroyed) handlers.onDone({ truncated: false, noText: false, failed: true });
+      });
+    return run;
+  }
+
+  /**
+   * Lleva al resultado y lo marca un momento. Ir a un resultado no es avanzar: no se informa como
+   * un cambio de posición, así que no se guarda ni cuenta como lectura hasta que se siga leyendo.
+   */
+  async open(hit: SearchHit): Promise<boolean> {
+    const cfi = hit.target;
+    if (typeof cfi !== 'string' || !this.rendition) return false;
+    this.userMoved = false;
+    try {
+      // Se reutiliza el recolocado de las anclas: sin él, epub.js puede quedarse unas páginas antes
+      await this.displaySettled(cfi);
+    } catch (error) {
+      console.warn('No se pudo llegar al resultado', error);
+      return false;
+    }
+    this.markHit(cfi);
+    return true;
+  }
+
+  /** Dónde se está, para poder volver tras mirar resultados. */
+  point(): ReaderPoint | null {
+    const cfi = this.lastLocation?.start.cfi;
+    return cfi ? { cfi } : null;
+  }
+
+  async returnTo(point: ReaderPoint): Promise<void> {
+    if (!('cfi' in point)) return;
+    this.userMoved = false;
+    this.clearMark();
+    await this.displaySettled(point.cfi);
+  }
+
+  /** El capítulo de una sección: la última entrada del índice que empieza en ella o antes. */
+  private labelForSection(index: number): string {
+    let label: string | null = null;
+    let best = -1;
+    this.toc.forEach((item, i) => {
+      const at = this.tocSections[i];
+      if (at >= 0 && at <= index && at >= best) {
+        best = at;
+        label = item.label;
+      }
+    });
+    return label ?? 'Inicio del libro';
+  }
+
+  private markHit(cfi: string): void {
+    this.clearMark();
+    try {
+      this.rendition?.annotations.highlight(cfi, {}, undefined, 'epub-search-hit', {
+        fill: '#f59e0b',
+        'fill-opacity': '0.45',
+        'mix-blend-mode': 'multiply'
+      });
+      this.markedCfi = cfi;
+      this.markTimer = setTimeout(() => this.clearMark(), HIT_MARK_MS);
+    } catch (error) {
+      console.warn('No se pudo marcar el resultado', error);
+    }
+  }
+
+  private clearMark(): void {
+    if (this.markTimer) clearTimeout(this.markTimer);
+    this.markTimer = null;
+    if (this.markedCfi) {
+      try {
+        this.rendition?.annotations.remove(this.markedCfi, 'highlight');
+      } catch {
+        /* el libro ya no está */
+      }
+      this.markedCfi = null;
+    }
   }
 
   private flatten(items: NavItem[], level: number): EpubTocItem[] {

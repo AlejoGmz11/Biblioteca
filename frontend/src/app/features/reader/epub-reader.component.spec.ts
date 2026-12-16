@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import JSZip from 'jszip';
+import { SearchHit, SearchSummary } from './book-search';
+import { buildEpub } from './testing/epub-fixture';
 import {
   EpubReaderComponent,
   ReadingProgress,
@@ -176,5 +178,151 @@ describe('extractWord', () => {
     expect(extractWord('dos palabras')).toBeNull();
     expect(extractWord('1234')).toBeNull();
     expect(extractWord('a'.repeat(61))).toBeNull();
+  });
+});
+
+/** Buscar dentro del libro con el visor de verdad (epub.js maquetando). */
+describe('EpubReaderComponent — buscar dentro del libro', () => {
+  const longText = (tag: string) =>
+    Array.from({ length: 40 }, (_, i) => `<p>Texto ${tag} ${i + 1}. La biblioteca guardaba silencio entre los estantes.</p>`).join('');
+  const CHAPTERS = [
+    { title: 'Capítulo uno', body: `${longText('uno')}<p>Una canción suave al final del uno.</p>` },
+    { title: 'Capítulo dos', body: '<p>Nada que ver aquí.</p>' },
+    { title: 'Capítulo tres', body: `${longText('tres')}<p>La CANCION final del tres.</p>` }
+  ];
+
+  let fixture: ComponentFixture<EpubReaderComponent>;
+  let component: EpubReaderComponent;
+  let reported: string[];
+  let chapters: (string | null)[];
+  const settle = (ms = 800) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Hace una búsqueda y espera a que termine. */
+  function find(query: string) {
+    return new Promise<{ hits: SearchHit[]; summary: SearchSummary; progress: number[][] }>((resolve) => {
+      const hits: SearchHit[] = [];
+      const progress: number[][] = [];
+      component.search(query, {
+        onHits: (batch) => hits.push(...batch),
+        onProgress: (done, total) => progress.push([done, total]),
+        onDone: (summary) => resolve({ hits, summary, progress })
+      });
+    });
+  }
+
+  beforeEach(async () => {
+    fixture = TestBed.createComponent(EpubReaderComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.width = '600px';
+    host.style.height = '600px';
+    component = fixture.componentInstance;
+    reported = [];
+    chapters = [];
+    component.locationChange.subscribe((cfi) => reported.push(cfi));
+    component.chapterChange.subscribe((label) => chapters.push(label));
+    const loaded = new Promise<void>((resolve) => component.loaded.subscribe(() => resolve()));
+    fixture.componentRef.setInput('data', await buildEpub(CHAPTERS));
+    fixture.autoDetectChanges();
+    await loaded;
+    await settle();
+  });
+
+  it('finds the text in every chapter, in order, with the chapter each hit belongs to', async () => {
+    const { hits, summary, progress } = await find('cancion');
+
+    expect(hits.map((hit) => hit.label)).toEqual(['Capítulo uno', 'Capítulo tres']);
+    expect(hits.map((hit) => hit.match)).toEqual(['canción', 'CANCION']);
+    expect(summary).toEqual({ truncated: false, noText: false });
+    expect(progress.at(-1)).toEqual([3, 3]);
+  });
+
+  it('says there is nothing to search for when the query is too short', async () => {
+    const { hits, summary } = await find('a');
+
+    expect(hits).toEqual([]);
+    expect(summary).toEqual({ truncated: false, noText: false });
+  });
+
+  it('stops when it is cancelled', async () => {
+    let done = false;
+    const hits: SearchHit[] = [];
+    const run = component.search('cancion', {
+      onHits: (batch) => hits.push(...batch),
+      onProgress: () => undefined,
+      onDone: () => (done = true)
+    });
+
+    run.cancel();
+    await settle(300);
+
+    expect(done).toBeFalse();
+    expect(hits).toHaveSize(0);
+  });
+
+  it('goes to a result in another chapter without reporting it as moving', async () => {
+    const { hits } = await find('cancion');
+    expect(chapters.at(-1)).toBe('Capítulo uno');
+
+    expect(await component.open(hits[1])).toBeTrue();
+    await settle();
+
+    expect(chapters.at(-1)).toBe('Capítulo tres');
+    expect(reported).toEqual([]);
+  });
+
+  it('marks the result for a moment and unmarks it', async () => {
+    const { hits } = await find('cancion');
+
+    await component.open(hits[1]);
+
+    expect((component as any).markedCfi).toBe(hits[1].target);
+    (component as any).clearMark();
+    expect((component as any).markedCfi).toBeNull();
+  });
+
+  it('reports the next page turn as moving after having gone to a result', async () => {
+    const { hits } = await find('cancion');
+    await component.open(hits[1]);
+    await settle();
+    expect(reported).toEqual([]);
+
+    component.next();
+    await settle();
+
+    expect(reported.length).toBeGreaterThan(0);
+  });
+
+  it('goes back to where it was without reporting it', async () => {
+    const before = component.point();
+    expect(before).not.toBeNull();
+    const { hits } = await find('cancion');
+    await component.open(hits[1]);
+    await settle();
+
+    await component.returnTo(before!);
+    await settle();
+
+    expect(chapters.at(-1)).toBe('Capítulo uno');
+    expect(reported).toEqual([]);
+  });
+
+  it('does not open anything that is not a CFI', async () => {
+    expect(await component.open({ id: 1, label: 'x', before: '', match: '', after: '', target: { page: 2, index: 0 } })).toBeFalse();
+  });
+
+  it('asks the reader to search with Ctrl+F inside the book, and to close with Escape', () => {
+    const rendition = (component as any).rendition;
+    let searches = 0;
+    let escapes = 0;
+    component.searchRequested.subscribe(() => searches++);
+    component.escapePressed.subscribe(() => escapes++);
+    const preventDefault = jasmine.createSpy('preventDefault');
+
+    rendition.emit('keydown', { key: 'f', ctrlKey: true, preventDefault });
+    rendition.emit('keydown', { key: 'Escape', preventDefault });
+
+    expect(searches).toBe(1);
+    expect(escapes).toBe(1);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
   });
 });
