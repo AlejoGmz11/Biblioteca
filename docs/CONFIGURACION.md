@@ -7,14 +7,14 @@ cómo se configura y qué cambiar al desplegar.
 
 | Servicio | Puerto | Para qué sirve |
 |---|---|---|
-| PostgreSQL 16 | `5433` | Base de datos (`mylibrary`, usuario y contraseña `mylibrary`) |
+| PostgreSQL 16 | `25433` | Base de datos (`mylibrary`, usuario y contraseña `mylibrary`) |
 | MinIO | `9000` (API) · `9001` (consola) | Almacenamiento S3-compatible para los ebooks (usuario `mylibrary`, contraseña `mylibrary123`) |
 | Mailpit | `1025` (SMTP) · `8025` (bandeja web) | Captura los correos de recuperación de contraseña sin enviarlos |
 
 ## PostgreSQL
 
-Se publica en el puerto **5433** porque el 5432 lo ocupa una instalación nativa de PostgreSQL en la
-máquina de desarrollo. Títulos, autores, sagas y categorías se ordenan con la intercalación `es-x-icu`,
+Se publica en el puerto **25433** porque el 5432 lo ocupa una instalación nativa de PostgreSQL en la
+máquina de desarrollo y el 5433 lo suelen tomar otros proyectos. Títulos, autores, sagas y categorías se ordenan con la intercalación `es-x-icu`,
 así que en producción hace falta un PostgreSQL compilado con ICU (las imágenes oficiales lo están).
 
 El perfil activo por defecto es `dev` (ver `application.yml`). El perfil `prod` toma la configuración de
