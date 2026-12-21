@@ -1,106 +1,92 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { SeoService } from '../../core/services/seo.service';
 import { ToastService } from '../../core/services/toast.service';
+import { AuthBookComponent } from './auth-book.component';
+import { PasswordInputComponent } from './password-input.component';
 
 @Component({
   selector: 'app-register-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AuthBookComponent, PasswordInputComponent],
   template: `
-    <!-- Fondo de biblioteca a pantalla completa -->
-    <div class="fixed inset-0 -z-10" aria-hidden="true">
-      <img src="/images/bg-auth.jpg" alt="" class="h-full w-full object-cover" />
-      <div
-        class="absolute inset-0 bg-gradient-to-b from-charcoal-brown/80 via-dark-walnut/70 to-charcoal-brown/90"
-      ></div>
-    </div>
+    <app-auth-book heading="Crea tu cuenta">
+      <p class="text-sm text-slate-500 dark:text-slate-400">Empieza a organizar tus lecturas</p>
 
-    <section class="mx-auto mt-12 max-w-md" aria-labelledby="register-title">
-      <div class="mb-6 text-center">
-        <p class="text-xs font-semibold uppercase tracking-[0.25em] text-dry-sage">
-          Únete a MyLibrary
-        </p>
-        <h1 id="register-title" class="mt-2 text-3xl font-bold text-white drop-shadow-md sm:text-4xl">
-          Crea tu cuenta
-        </h1>
-      </div>
+      <form [formGroup]="form" (ngSubmit)="submit()" class="mt-6 space-y-4" novalidate>
+        <div>
+          <label class="label" for="reg-username">Nombre de usuario</label>
+          <input
+            id="reg-username"
+            type="text"
+            class="input"
+            formControlName="username"
+            autocomplete="username"
+            [attr.aria-invalid]="isInvalid('username')"
+            [attr.aria-errormessage]="isInvalid('username') ? 'reg-username-error' : null"
+          />
+          @if (isInvalid('username')) {
+            <p id="reg-username-error" class="error-text" role="alert">
+              Introduce un nombre de usuario de al menos 3 caracteres
+            </p>
+          }
+        </div>
 
-      <div class="card bg-white/95 p-8 dark:bg-slate-900/95">
-        <p class="text-sm text-slate-500 dark:text-slate-400">
-          Empieza a organizar tus lecturas
-        </p>
+        <div>
+          <label class="label" for="reg-email">Email</label>
+          <input
+            id="reg-email"
+            type="email"
+            class="input"
+            formControlName="email"
+            autocomplete="email"
+            [attr.aria-invalid]="isInvalid('email')"
+            [attr.aria-errormessage]="isInvalid('email') ? 'reg-email-error' : null"
+          />
+          @if (isInvalid('email')) {
+            <p id="reg-email-error" class="error-text" role="alert">Introduce un email válido</p>
+          }
+        </div>
 
-        <form [formGroup]="form" (ngSubmit)="submit()" class="mt-6 space-y-4" novalidate>
-          <div>
-            <label class="label" for="reg-username">Nombre de usuario</label>
-            <input
-              id="reg-username"
-              type="text"
-              class="input"
-              formControlName="username"
-              autocomplete="username"
-              [attr.aria-invalid]="isInvalid('username')"
-              [attr.aria-errormessage]="isInvalid('username') ? 'reg-username-error' : null"
-            />
-            @if (isInvalid('username')) {
-              <p id="reg-username-error" class="error-text" role="alert">
-                Introduce un nombre de usuario de al menos 3 caracteres
-              </p>
-            }
-          </div>
+        <div>
+          <label class="label" for="reg-password">Contraseña</label>
+          <app-password-input
+            inputId="reg-password"
+            autocomplete="new-password"
+            errorId="reg-password-error"
+            describedBy="password-hint"
+            [control]="form.controls.password"
+            [invalid]="isInvalid('password')"
+          />
+          <p id="password-hint" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Mínimo 8 caracteres
+          </p>
+          @if (isInvalid('password')) {
+            <p id="reg-password-error" class="error-text" role="alert">
+              La contraseña debe tener al menos 8 caracteres
+            </p>
+          }
+        </div>
 
-          <div>
-            <label class="label" for="reg-email">Email</label>
-            <input
-              id="reg-email"
-              type="email"
-              class="input"
-              formControlName="email"
-              autocomplete="email"
-              [attr.aria-invalid]="isInvalid('email')"
-              [attr.aria-errormessage]="isInvalid('email') ? 'reg-email-error' : null"
-            />
-            @if (isInvalid('email')) {
-              <p id="reg-email-error" class="error-text" role="alert">Introduce un email válido</p>
-            }
-          </div>
+        @if (error()) {
+          <p class="error-text" role="alert">{{ error() }}</p>
+        }
 
-          <div>
-            <label class="label" for="reg-password">Contraseña</label>
-            <input
-              id="reg-password"
-              type="password"
-              class="input"
-              formControlName="password"
-              autocomplete="new-password"
-              aria-describedby="password-hint"
-              [attr.aria-invalid]="isInvalid('password')"
-              [attr.aria-errormessage]="isInvalid('password') ? 'reg-password-error' : null"
-            />
-            <p id="password-hint" class="mt-1 text-xs text-slate-400">Mínimo 8 caracteres</p>
-            @if (isInvalid('password')) {
-              <p id="reg-password-error" class="error-text" role="alert">
-                La contraseña debe tener al menos 8 caracteres
-              </p>
-            }
-          </div>
+        <button type="submit" class="btn-primary w-full" [disabled]="loading()">
+          {{ loading() ? 'Creando cuenta…' : 'Crear cuenta' }}
+        </button>
+      </form>
 
-          <button type="submit" class="btn-primary w-full" [disabled]="loading()">
-            {{ loading() ? 'Creando cuenta…' : 'Crear cuenta' }}
-          </button>
-        </form>
-
-        <p class="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          ¿Ya tienes cuenta?
-          <a routerLink="/login" class="font-medium text-primary-600 hover:underline dark:text-primary-400">
-            Inicia sesión
-          </a>
-        </p>
-      </div>
-    </section>
+      <p class="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+        ¿Ya tienes cuenta?
+        <a routerLink="/login" class="font-medium text-primary-600 hover:underline dark:text-primary-300">
+          Inicia sesión
+        </a>
+      </p>
+    </app-auth-book>
   `
 })
 export class RegisterPage {
@@ -110,6 +96,7 @@ export class RegisterPage {
   private readonly toast = inject(ToastService);
 
   protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     username: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(50)]],
@@ -123,6 +110,7 @@ export class RegisterPage {
       description: 'Crea tu cuenta gratuita en MyLibrary y organiza tu biblioteca personal.',
       path: '/register'
     });
+    this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.error.set(null));
   }
 
   isInvalid(control: 'username' | 'email' | 'password'): boolean {
@@ -136,6 +124,7 @@ export class RegisterPage {
       return;
     }
     this.loading.set(true);
+    this.error.set(null);
     this.auth.register(this.form.getRawValue()).subscribe({
       next: () => {
         this.loading.set(false);
@@ -144,7 +133,7 @@ export class RegisterPage {
       },
       error: (err) => {
         this.loading.set(false);
-        this.toast.error(err?.error?.message ?? 'No se pudo crear la cuenta');
+        this.error.set(err?.error?.message ?? 'No se pudo crear la cuenta');
       }
     });
   }
