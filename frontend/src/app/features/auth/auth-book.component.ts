@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   NgZone,
+  ViewEncapsulation,
   afterNextRender,
   inject,
   input,
@@ -21,89 +22,77 @@ export const QUOTE_INTERVAL_MS = 10_000;
   selector: 'app-auth-book',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
-  host: { class: 'block' },
-  styles: `
-    @media (prefers-reduced-motion: no-preference) {
-      .page-turn {
-        transform-origin: left center;
-        animation: page-turn 0.5s ease-out;
-      }
-    }
-
-    @keyframes page-turn {
-      from {
-        transform: perspective(100rem) rotateY(-30deg);
-        opacity: 0;
-      }
-    }
-  `,
+  host: { class: '-my-6 block' },
+  encapsulation: ViewEncapsulation.None,
+  styleUrl: './auth-book.component.css',
   template: `
     <div class="fixed inset-0 -z-10" aria-hidden="true">
       <img src="/images/bg-auth.jpg" alt="" class="h-full w-full object-cover" />
       <div
-        class="absolute inset-0 bg-gradient-to-b from-charcoal-brown/80 via-dark-walnut/70 to-charcoal-brown/90"
+        class="absolute inset-0 bg-gradient-to-b from-charcoal-brown/85 via-dark-walnut/75 to-charcoal-brown/95"
       ></div>
     </div>
 
-    <section class="mx-auto max-w-4xl md:mt-12" aria-labelledby="auth-title">
-      <div class="rounded-2xl bg-saddle-brown p-2 shadow-2xl dark:bg-dark-walnut">
-        <div class="grid overflow-hidden rounded-lg md:grid-cols-2">
-          <aside
-            class="flex flex-col gap-4 border-b-2 border-slate-200 bg-slate-100 p-6 md:border-b-0 md:border-r-2 md:p-10 dark:border-slate-800 dark:bg-slate-950"
-            aria-label="Frases de libros"
-          >
-            <!-- Todas las frases comparten celda: la altura es la de la más larga y la página no salta -->
-            <div class="grid flex-1 items-center" [attr.aria-live]="paused() ? 'polite' : 'off'">
-              @for (quote of quotes; track quote.work; let i = $index) {
-                <figure
-                  class="flex flex-col gap-4 font-serif transition-all duration-300 [grid-area:1/1] motion-reduce:transition-none"
-                  [class.delay-300]="i === index()"
-                  [class.invisible]="i !== index()"
-                  [class.opacity-0]="i !== index()"
+    <section class="book-stage" aria-labelledby="auth-title">
+      <div class="book">
+        <div class="book-cover">
+          <div class="book-block">
+            <aside class="book-page book-page--left" aria-label="Frases de libros">
+              <p class="book-runhead hidden md:block">MyLibrary</p>
+
+              <div class="book-body">
+                <div class="book-rule" aria-hidden="true">❦</div>
+                <!-- Todas las frases comparten celda: la altura es la de la más larga y la página no salta -->
+                <div class="grid items-center" [attr.aria-live]="paused() ? 'polite' : 'off'">
+                  @for (quote of quotes; track quote.work; let i = $index) {
+                    <figure
+                      class="flex flex-col gap-4 transition-all duration-300 [grid-area:1/1] motion-reduce:transition-none"
+                      [class.delay-300]="i === index()"
+                      [class.invisible]="i !== index()"
+                      [class.opacity-0]="i !== index()"
+                    >
+                      <p class="book-runhead book-chapter hidden md:block">Capítulo {{ quote.chapter }}</p>
+                      <blockquote class="book-quote">{{ quote.text }}</blockquote>
+                      <figcaption class="text-right text-base text-slate-500">
+                        — <cite>{{ quote.work }}</cite
+                        >, {{ quote.author }}
+                      </figcaption>
+                    </figure>
+                  }
+                </div>
+              </div>
+
+              <div class="flex justify-center gap-1">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  (click)="togglePause()"
+                  [attr.aria-label]="paused() ? 'Reanudar las frases' : 'Pausar las frases'"
                 >
-                  <p class="hidden text-center text-xs text-slate-500 md:block dark:text-slate-400">
-                    Capítulo {{ quote.chapter }}
-                  </p>
-                  <blockquote
-                    class="text-lg leading-relaxed text-slate-800 first-letter:float-left first-letter:mr-1 first-letter:text-5xl first-letter:leading-none first-letter:text-primary-600 md:text-xl md:leading-loose dark:text-slate-200 dark:first-letter:text-primary-300"
-                  >
-                    {{ quote.text }}
-                  </blockquote>
-                  <figcaption class="text-right text-xs text-slate-500 dark:text-slate-400">
-                    <cite>{{ quote.work }}</cite> · {{ quote.author }}
-                  </figcaption>
-                </figure>
-              }
+                  <app-icon [name]="paused() ? 'play' : 'pause'" [size]="16" />
+                </button>
+                <button type="button" class="icon-btn" (click)="next()" aria-label="Otra frase">
+                  <app-icon name="chevron-right" [size]="16" />
+                </button>
+              </div>
+              <p class="book-folio hidden md:block" aria-hidden="true">12</p>
+            </aside>
+
+            <div class="book-page book-page--right">
+              <p class="book-runhead hidden md:block">Tu biblioteca personal</p>
+              <div class="book-body">
+                <h1 id="auth-title" class="book-title">{{ heading() }}</h1>
+                <div class="book-rule" aria-hidden="true">❦</div>
+                <div class="book-form">
+                  <ng-content />
+                </div>
+              </div>
+              <p class="book-folio hidden md:block" aria-hidden="true">13</p>
             </div>
 
-            <div class="flex justify-center gap-1">
-              <button
-                type="button"
-                class="icon-btn"
-                (click)="togglePause()"
-                [attr.aria-label]="paused() ? 'Reanudar las frases' : 'Pausar las frases'"
-              >
-                <app-icon [name]="paused() ? 'play' : 'pause'" [size]="16" />
-              </button>
-              <button type="button" class="icon-btn" (click)="next()" aria-label="Otra frase">
-                <app-icon name="chevron-right" [size]="16" />
-              </button>
-            </div>
-          </aside>
-
-          <div class="page-turn relative bg-white p-6 md:p-10 dark:bg-slate-900">
-            <span
-              class="absolute right-8 top-0 h-12 w-4 bg-dusty-olive [clip-path:polygon(0_0,100%_0,100%_100%,50%_80%,0_100%)]"
-              aria-hidden="true"
-            ></span>
-            <h1
-              id="auth-title"
-              class="mb-4 pr-12 font-serif text-2xl text-slate-900 md:text-3xl dark:text-slate-100"
-            >
-              {{ heading() }}
-            </h1>
-            <ng-content />
+            <div class="book-leaf" aria-hidden="true"></div>
           </div>
+          <span class="book-ribbon" aria-hidden="true"></span>
         </div>
       </div>
     </section>
