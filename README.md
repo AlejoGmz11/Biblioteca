@@ -42,7 +42,7 @@ No es un CRUD de libros. El lector está dentro de la app, recuerda por dónde i
   <tr>
     <td align="center"><b>48</b><br><sub>endpoints REST</sub></td>
     <td align="center"><b>15</b><br><sub>migraciones Flyway</sub></td>
-    <td align="center"><b>49</b><br><sub>componentes Angular</sub></td>
+    <td align="center"><b>52</b><br><sub>componentes Angular</sub></td>
     <td align="center"><b>700+</b><br><sub>tests (JUnit + Jasmine)</sub></td>
     <td align="center"><b>8</b><br><sub>patrones de diseño</sub></td>
   </tr>
@@ -113,13 +113,15 @@ No es un CRUD de libros. El lector está dentro de la app, recuerda por dónde i
 </table>
 
 <p align="center">
-  <img src="docs/screenshots/movil-panel.webp" alt="Panel en el móvil" width="30%">
+  <img src="docs/screenshots/movil-panel.webp" alt="Panel en el teléfono: seguir leyendo, libros en curso, meta anual y barra de secciones" width="23%">
   &nbsp;
-  <img src="docs/screenshots/movil-libros.webp" alt="Listado de libros en el móvil" width="30%">
+  <img src="docs/screenshots/movil-libros.webp" alt="Mis libros en el teléfono: tres portadas por fila, buscador y botón de filtros" width="23%">
   &nbsp;
-  <img src="docs/screenshots/movil-lector.webp" alt="Lector EPUB en el móvil" width="30%">
+  <img src="docs/screenshots/movil-lector.webp" alt="Lector EPUB en el teléfono, sin barras: solo el texto y el número de página" width="23%">
+  &nbsp;
+  <img src="docs/screenshots/movil-controles.webp" alt="Lector en el teléfono con los controles abiertos: índice, letra, tema y diccionario" width="23%">
   <br>
-  <sub><b>Pensada para el móvil:</b> el mismo producto, con el lector a pantalla completa.</sub>
+  <sub><b>En el teléfono tiene su propio diseño:</b> se lee a pantalla completa, y los controles aparecen al tocar el centro de la página.</sub>
 </p>
 
 <p align="center"><sub>Capturas con datos de ejemplo; las portadas son ilustraciones generadas para la demo.</sub></p>
@@ -177,6 +179,12 @@ No es un CRUD de libros. El lector está dentro de la app, recuerda por dónde i
 - Diccionario en español (API pública de la RAE, no oficial) con caché propia: al servicio solo viaja la palabra, nunca el libro ni el usuario.
 - Los PDF tienen capa de texto seleccionable. Si un PDF es solo una imagen escaneada, el lector lo avisa.
 - Pasa a «Leyendo» un libro pendiente al abrirlo (con «Deshacer») y, al final, sugiere marcarlo como terminado.
+- En el teléfono se lee sin barras, como en un lector de tinta: tocar los costados pasa de página y el centro abre los controles.
+
+**En el teléfono** (por debajo de 640 px)
+- Barra inferior con las secciones en lugar del menú desplegable.
+- El panel empieza por el libro en curso, con un botón para continuar, y muestra la actividad mes a mes en barras con su número.
+- «Mis libros» muestra tres portadas por fila; estado, orden, vista y filtros van juntos en una hoja inferior.
 
 **Estadísticas**
 - Dashboard con libros por estado y por mes, páginas leídas, media de días por libro y objetivo de lectura.
@@ -189,6 +197,8 @@ No es un CRUD de libros. El lector está dentro de la app, recuerda por dónde i
 
 **Experiencia**
 - Modo oscuro persistente, aplicado antes del primer pintado.
+- Las pantallas de acceso son un libro abierto, con citas de obras de dominio público que van rotando.
+- En pantallas ampliadas por el sistema y de poca altura (un portátil al 125 %), la app se escala para no verse agigantada.
 - Accesibilidad WCAG AA: skip link, roles ARIA, `aria-live`, foco gestionado en diálogos y navegación completa por teclado.
 - SEO: SSR con Angular, títulos y meta tags dinámicos, Open Graph, JSON-LD `schema.org/Book` y `sitemap.xml` generado por el servidor.
 
@@ -381,6 +391,7 @@ Libreria/
 - [x] Sagas con progreso y siguiente lectura
 - [x] Alta de libros por ISBN (Open Library)
 - [x] Buscador dentro del libro y diccionario en PDF
+- [x] Diseño propio para el teléfono y lectura a pantalla completa
 - [ ] Subrayados, notas y marcadores en el lector (también en PDF)
 - [ ] Escáner de código de barras para el ISBN
 - [ ] Importación CSV, resumen anual, lista de deseos y préstamos
