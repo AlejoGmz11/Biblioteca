@@ -22,6 +22,7 @@ import { BookSearcher, MAX_HITS, ReaderPoint, SearchHandlers, SearchHit, SearchR
 import { PdfPageView } from './pdf-page-view';
 import { ItemRange, PdfTextItem, matchRanges, searchPages } from './pdf-search';
 import { wordFromSelection } from './reader-words';
+import { TapZone, tapZone } from './tap-zone';
 
 export interface PdfChapter {
   title: string;
@@ -62,6 +63,7 @@ const RENDER_WAIT_MS = 4000;
       [class.justify-center]="mode() === 'page'"
       (touchstart)="onTouchStart($event)"
       (touchend)="onTouchEnd($event)"
+      (click)="onClick($event)"
     >
       @if (error()) {
         <p class="m-auto p-6 text-center text-sm text-red-600 dark:text-red-400" role="alert">{{ error() }}</p>
@@ -105,6 +107,8 @@ export class PdfReaderComponent implements BookSearcher {
   readonly loaded = output<void>();
   /** Palabra suelta seleccionada en la página (para el diccionario). */
   readonly wordSelected = output<string>();
+  /** Toque en la página (sin texto seleccionado). */
+  readonly zoneTap = output<TapZone>();
   /** Si el documento tiene texto: falso en un PDF escaneado, que es solo imagen. */
   readonly textAvailable = output<boolean>();
 
@@ -493,6 +497,12 @@ export class PdfReaderComponent implements BookSearcher {
     if (next >= 1 && next <= this.doc.numPages) {
       this.page.set(next);
     }
+  }
+
+  onClick(event: MouseEvent): void {
+    if (window.getSelection()?.toString()) return;
+    const { left, width } = this.container().nativeElement.getBoundingClientRect();
+    this.zoneTap.emit(tapZone(event.clientX - left, width));
   }
 
   // --- selección de palabras ---

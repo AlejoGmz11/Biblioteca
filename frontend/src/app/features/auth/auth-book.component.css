@@ -383,7 +383,8 @@
   }
 
   .book-block {
-    min-height: calc(100svh - 6rem);
+    /* 7.5rem: el señalador cuelga por debajo del libro y no debe asomar de la ventana */
+    min-height: calc(100svh - 7.5rem);
   }
 
   .book-page {

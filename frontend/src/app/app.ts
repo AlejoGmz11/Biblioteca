@@ -11,6 +11,8 @@ import { ToastContainerComponent } from './shared/components/toast-container.com
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, NavbarComponent, ToastContainerComponent],
+  // Columna de al menos una pantalla: el pie queda abajo sin agregar scroll
+  host: { class: 'flex min-h-screen flex-col' },
   template: `
     <!-- Fondo global de biblioteca: foto con un velo del color de la paleta
          para mantener la legibilidad (claro: crema salvia, oscuro: carbón) -->
@@ -22,16 +24,20 @@ import { ToastContainerComponent } from './shared/components/toast-container.com
     <a href="#main-content" class="skip-link">Saltar al contenido principal</a>
 
     @if (auth.isLoggedIn()) {
-      <app-navbar />
+      <!-- contents: la barra fija necesita como contenedor toda la columna -->
+      <app-navbar class="contents" />
     }
 
-    <main id="main-content" role="main" class="mx-auto min-h-screen w-full max-w-screen-2xl px-4 py-6" tabindex="-1">
+    <main id="main-content" role="main" class="mx-auto w-full max-w-screen-2xl flex-1 px-4 py-6" [class.max-sm:pb-24]="auth.isLoggedIn()" tabindex="-1">
       <router-outlet />
     </main>
 
-    <footer role="contentinfo" class="border-t border-slate-200 py-6 text-center text-sm text-slate-400 dark:border-slate-800">
-      <p>MyLibrary — tu biblioteca personal</p>
-    </footer>
+    <!-- En las pantallas de acceso el libro ocupa la ventana: sin pie -->
+    @if (auth.isLoggedIn()) {
+      <footer role="contentinfo" class="max-sm:hidden border-t border-slate-200 py-6 text-center text-sm text-slate-400 dark:border-slate-800">
+        <p>MyLibrary — tu biblioteca personal</p>
+      </footer>
+    }
 
     <app-toast-container />
   `

@@ -35,6 +35,9 @@ import { ClickOutsideDirective } from '../../shared/directives/click-outside.dir
 import { BookSearcher, ReaderPoint, SearchHit } from './book-search';
 import { DictionaryPanelComponent, DictionaryRequest } from './dictionary-panel.component';
 import { EpubReaderComponent, EpubTocItem, ReadingProgress } from './epub-reader.component';
+import { ReaderPhoneControlsComponent } from './reader-phone-controls.component';
+import { TapZone } from './tap-zone';
+import { ViewportService } from '../../core/services/viewport.service';
 import { ExploreBarComponent } from './explore-bar.component';
 import { PdfChapter, PdfReaderComponent } from './pdf-reader.component';
 import { PanelTab, ReaderPanelComponent } from './reader-panel.component';
@@ -70,7 +73,7 @@ const FLUSH_WAIT_MS = 3000;
     ReaderNoticeComponent,
     ReaderPanelComponent,
     ReaderSearchComponent,
-    ReaderTocComponent
+    ReaderTocComponent, ReaderPhoneControlsComponent
   ],
   host: {
     '(window:keydown)': 'onKeydown($event)',
@@ -86,6 +89,11 @@ const FLUSH_WAIT_MS = 3000;
         role="toolbar"
         aria-label="Controles del lector"
         class="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white px-2 py-1.5 dark:border-slate-800 dark:bg-slate-900 sm:gap-2 sm:px-4"
+        [class.absolute]="viewport.phone()"
+        [class.inset-x-0]="viewport.phone()"
+        [class.top-0]="viewport.phone()"
+        [class.z-30]="viewport.phone()"
+        [class.hidden]="!chromeVisible()"
       >
         <a [routerLink]="['/books', id()]" class="icon-btn" aria-label="Volver al libro">
           <app-icon name="arrow-left" [size]="18" />
@@ -141,15 +149,6 @@ const FLUSH_WAIT_MS = 3000;
         }
 
         @if (book()?.ebookFormat === 'EPUB') {
-          <!-- En pantallas chicas no hay sitio para las flechas laterales: van aquí -->
-          <div class="flex items-center sm:hidden" aria-label="Navegación">
-            <button type="button" class="icon-btn" (click)="turnPage(-1)" aria-label="Página anterior">
-              <app-icon name="chevron-left" [size]="16" />
-            </button>
-            <button type="button" class="icon-btn" (click)="turnPage(1)" aria-label="Página siguiente">
-              <app-icon name="chevron-right" [size]="16" />
-            </button>
-          </div>
           <div class="control-pill !hidden sm:!flex" aria-label="Tamaño de letra">
             <button type="button" class="icon-btn" (click)="fontBy(-10)" [disabled]="fontSize() <= 70" aria-label="Letra más pequeña">
               <app-icon name="minus" [size]="16" />
@@ -165,7 +164,7 @@ const FLUSH_WAIT_MS = 3000;
         @if (hasToc()) {
           <button
             type="button"
-            [class]="panelButtonClass('toc')"
+            [class]="panelButtonClass('toc') + ' max-sm:!hidden'"
             (click)="togglePanel('toc')"
             [attr.aria-pressed]="panel() === 'toc'"
             aria-controls="reader-panel"
@@ -188,7 +187,7 @@ const FLUSH_WAIT_MS = 3000;
         </button>
         <button
           type="button"
-          [class]="panelButtonClass('dictionary')"
+          [class]="panelButtonClass('dictionary') + ' max-sm:!hidden'"
           (click)="togglePanel('dictionary')"
           [attr.aria-pressed]="panel() === 'dictionary'"
           aria-controls="reader-panel"
@@ -308,10 +307,11 @@ const FLUSH_WAIT_MS = 3000;
                     [mode]="mode()"
                     [zoom]="zoom()"
                     [(page)]="page"
-                    (totalPages)="totalPages.set($event)"
+                    (totalPages)="onPdfTotal($event)"
                     (outlineLoaded)="pdfChapters.set($event)"
                     (wordSelected)="lookupWord($event)"
                     (textAvailable)="pdfHasText.set($event)"
+                    (zoneTap)="onZoneTap($event)"
                   />
                 } @else if (book()?.ebookFormat === 'EPUB') {
                   <app-epub-reader
@@ -323,6 +323,7 @@ const FLUSH_WAIT_MS = 3000;
                     (wordSelected)="lookupWord($event)"
                     (searchRequested)="openPanel('search')"
                     (escapePressed)="onEscape()"
+                    (zoneTap)="onZoneTap($event)"
                     (locationChange)="onLocation($event)"
                     (chapterChange)="chapter.set($event)"
                     (tocLoaded)="toc.set($event)"
@@ -332,9 +333,21 @@ const FLUSH_WAIT_MS = 3000;
                 }
               </div>
               <!-- Número de página al pie de la hoja, como en un libro -->
-              <p class="h-8 shrink-0 text-center text-xs tabular-nums leading-8 text-slate-400 dark:text-slate-500" aria-live="polite">
-                {{ pageLabel() }}
-              </p>
+              @if (viewport.phone()) {
+                <button
+                  type="button"
+                  class="touch-target h-8 shrink-0 text-xs tabular-nums text-slate-400 dark:text-slate-500"
+                  (click)="toggleChrome()"
+                  [attr.aria-expanded]="chromeVisible()"
+                  [attr.aria-label]="'Controles del lector. ' + phonePageLabel()"
+                >
+                  {{ phonePageLabel() }}
+                </button>
+              } @else {
+                <p class="h-8 shrink-0 text-center text-xs tabular-nums leading-8 text-slate-400 dark:text-slate-500" aria-live="polite">
+                  {{ pageLabel() }}
+                </p>
+              }
             </div>
 
             <button
@@ -406,7 +419,26 @@ const FLUSH_WAIT_MS = 3000;
       </div>
 
       <!-- Pie de progreso: lo que queda del capítulo, barra y porcentaje en una sola línea -->
-      @if (data() && !error()) {
+      @if (viewport.phone() && data() && !error() && chromeVisible()) {
+        <app-reader-phone-controls
+          class="absolute inset-x-0 bottom-0 z-30"
+          [chapterLeft]="chapterLeftLabel()"
+          [percent]="progressPercent()"
+          [canPrev]="canTurnPage(-1)"
+          [canNext]="canTurnPage(1)"
+          [hasToc]="hasToc()"
+          [isPdf]="isPdf()"
+          [size]="isPdf() ? zoomPercent() : fontSize()"
+          [dark]="theme.darkMode()"
+          (turn)="turnPage($event)"
+          (resize)="isPdf() ? zoomBy($event * 0.2) : fontBy($event * 10)"
+          (toc)="openPanel('toc')"
+          (dictionary)="openPanel('dictionary')"
+          (themeToggle)="theme.toggle()"
+        />
+      }
+
+      @if (!viewport.phone() && data() && !error()) {
         <footer class="px-4 py-2 text-xs text-slate-500 dark:text-slate-400" aria-live="polite">
           <div class="mx-auto flex w-full max-w-[46rem] items-center gap-3">
             <span class="min-w-0 truncate">{{ chapterLeftLabel() }}</span>
@@ -463,6 +495,15 @@ export class ReaderPage {
   private readonly lastTab = signal<PanelTab>('search');
   protected readonly activeTab = computed(() => this.panel() ?? this.lastTab());
   protected readonly moreOpen = signal(false);
+
+  // Teléfono: mientras se lee no hay barras; se piden tocando el centro de la página
+  protected readonly viewport = inject(ViewportService);
+  private readonly chromeOpen = signal(false);
+  /** En escritorio siempre; en el teléfono si se pidieron, o si no hay libro que tocar todavía. */
+  protected readonly chromeVisible = computed(
+    () => !this.viewport.phone() || !this.data() || !!this.error() || (this.chromeOpen() && !this.panel())
+  );
+  protected readonly zoomPercent = computed(() => Math.round(this.zoom() * 100));
   private readonly searchTab = viewChild(ReaderSearchComponent);
   private readonly dictionaryTab = viewChild(DictionaryPanelComponent);
   private readonly injector = inject(Injector);
@@ -518,6 +559,13 @@ export class ReaderPage {
     }
     const p = this.epubProgress();
     return p?.page && p.totalPages ? `Página ${p.page} de ${p.totalPages}` : 'Calculando páginas…';
+  });
+
+  /** La línea al pie en el teléfono: "210 de 1337 · 15 %". */
+  protected readonly phonePageLabel = computed(() => {
+    const percent = this.progressPercent();
+    const label = this.pageLabel().replace('Página ', '');
+    return percent === null ? label : `${label} · ${percent} %`;
   });
 
   /** "Quedan N páginas en este capítulo" (o el final del libro si no hay capítulos). */
@@ -623,6 +671,25 @@ export class ReaderPage {
     }
   }
 
+  protected toggleChrome(): void {
+    this.chromeOpen.update((open) => !open);
+  }
+
+  /** Toque en la página, en el teléfono: los costados pasan de página y el centro muestra los controles. */
+  protected onZoneTap(zone: TapZone): void {
+    if (!this.viewport.phone()) return;
+    if (this.panel()) {
+      this.closePanel();
+    } else if (this.chromeOpen()) {
+      this.chromeOpen.set(false);
+      this.moreOpen.set(false);
+    } else if (zone === 'center') {
+      this.chromeOpen.set(true);
+    } else {
+      this.turnPage(zone === 'next' ? 1 : -1);
+    }
+  }
+
   /** Escape: primero se cierra lo que está abierto (el menú, el panel) y, si no hay nada, se sale del lector. */
   protected onEscape(): void {
     if (this.moreOpen()) {
@@ -645,6 +712,7 @@ export class ReaderPage {
   /** Abre el panel en una pestaña y deja el cursor donde se va a escribir. */
   protected openPanel(tab: PanelTab, focus = true): void {
     this.moreOpen.set(false);
+    this.chromeOpen.set(false);
     this.panel.set(tab);
     this.lastTab.set(tab);
     if (!focus) return;
@@ -911,6 +979,14 @@ export class ReaderPage {
     } else {
       this.initialEpubLocation.set(position.ebookLocation ?? null);
     }
+  }
+
+  /** La página guardada puede no existir si el archivo se reemplazó por uno más corto. */
+  protected onPdfTotal(total: number): void {
+    this.totalPages.set(total);
+    if (this.page() <= total) return;
+    this.openedPage = total;
+    this.page.set(total);
   }
 
   private onPdfPage(page: number): void {
