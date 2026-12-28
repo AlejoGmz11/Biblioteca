@@ -42,7 +42,7 @@ import { readingPercent } from '../../core/utils/reading-progress';
 
     @if (others().length) {
       <h3 class="mt-4 text-sm font-semibold text-slate-500 dark:text-slate-400">Otros en curso</h3>
-      <ul class="-mx-4 mt-2 flex snap-x gap-3 overflow-x-auto px-4 pb-2" role="list">
+      <ul class="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-2" role="list">
         @for (book of others(); track book.id) {
           <li class="w-24 shrink-0 snap-start">
             <a [routerLink]="['/books', book.id]" class="block">
