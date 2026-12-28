@@ -65,8 +65,11 @@ import { ClickOutsideDirective } from '../directives/click-outside.directive';
               aria-controls="user-menu"
               (click)="toggleMenu()"
               (keydown.escape)="menuOpen.set(false)"
+              [attr.aria-label]="'Menú de ' + auth.user()?.username"
             >
-              <span class="max-w-32 truncate">{{ auth.user()?.username }}</span>
+              <!-- En el teléfono el nombre no entra: va su inicial -->
+              <span class="font-semibold uppercase sm:hidden">{{ auth.user()?.username?.charAt(0) }}</span>
+              <span class="hidden max-w-32 truncate sm:inline">{{ auth.user()?.username }}</span>
               <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
                 <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
               </svg>
@@ -107,7 +110,7 @@ import { ClickOutsideDirective } from '../directives/click-outside.directive';
 
           <button
             type="button"
-            class="btn-secondary !p-2 lg:hidden"
+            class="btn-secondary !hidden !p-2 sm:!inline-flex lg:!hidden"
             [attr.aria-expanded]="mobileOpen()"
             aria-controls="mobile-nav"
             aria-label="Abrir menú de navegación"
@@ -121,7 +124,7 @@ import { ClickOutsideDirective } from '../directives/click-outside.directive';
       </div>
 
       @if (mobileOpen()) {
-        <nav id="mobile-nav" role="navigation" aria-label="Navegación móvil" class="border-t border-slate-200 px-4 py-2 dark:border-slate-800 lg:hidden">
+        <nav id="mobile-nav" role="navigation" aria-label="Navegación móvil" class="border-t border-slate-200 px-4 py-2 dark:border-slate-800 max-sm:hidden lg:hidden">
           <!-- El buscador de la barra no cabe en pantallas chicas: va acá -->
           <form role="search" class="mb-2" (submit)="search($event); mobileOpen.set(false)">
             <div class="relative w-full">
@@ -150,6 +153,60 @@ import { ClickOutsideDirective } from '../directives/click-outside.directive';
         </nav>
       }
     </header>
+
+    <!-- Teléfono: las secciones a mano, abajo. Fuera del header: su desenfoque atraparía lo fijo -->
+    <nav
+      role="navigation"
+      aria-label="Secciones"
+      class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-slate-800 dark:bg-slate-950 sm:hidden"
+      (appClickOutside)="moreOpen.set(false)"
+    >
+      @if (moreOpen()) {
+        <div id="phone-more" class="border-b border-slate-200 p-3 dark:border-slate-800">
+          <form role="search" class="mb-2" (submit)="search($event); moreOpen.set(false)">
+            <input type="search" name="q" class="input w-full py-2 text-sm" placeholder="Buscar libro…" aria-label="Buscar en mis libros" />
+          </form>
+          @for (item of moreItems; track item.path) {
+            <a
+              [routerLink]="item.path"
+              routerLinkActive="text-primary-700 dark:text-primary-300"
+              class="block rounded-lg px-3 py-3 text-sm font-medium"
+              (click)="moreOpen.set(false)"
+            >
+              {{ item.label }}
+            </a>
+          }
+        </div>
+      }
+      <div class="grid grid-cols-4">
+        @for (tab of tabs; track tab.path) {
+          <a
+            [routerLink]="tab.path"
+            routerLinkActive="!text-primary-700 dark:!text-primary-300"
+            class="phone-tab"
+            (click)="moreOpen.set(false)"
+          >
+            <app-icon [name]="tab.icon" [size]="22" />
+            {{ tab.label }}
+          </a>
+        }
+        <button type="button" class="phone-tab" (click)="moreOpen.set(!moreOpen())" [attr.aria-expanded]="moreOpen()" aria-controls="phone-more">
+          <app-icon name="list" [size]="22" />
+          Más
+        </button>
+      </div>
+    </nav>
+  `,
+  styles: `
+    .phone-tab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.125rem;
+      min-height: 3.5rem;
+      justify-content: center;
+      font-size: 0.75rem;
+    }
   `
 })
 export class NavbarComponent {
@@ -163,6 +220,18 @@ export class NavbarComponent {
     { path: '/dashboard', label: 'Panel' },
     { path: '/books', label: 'Mis libros' },
     { path: '/sagas', label: 'Sagas' },
+    { path: '/shelf', label: 'Biblioteca 3D' },
+    { path: '/categories', label: 'Categorías' }
+  ];
+
+  // Barra inferior del teléfono
+  protected readonly moreOpen = signal(false);
+  protected readonly tabs = [
+    { path: '/dashboard', label: 'Panel', icon: 'home' },
+    { path: '/books', label: 'Libros', icon: 'books' },
+    { path: '/sagas', label: 'Sagas', icon: 'stack' }
+  ];
+  protected readonly moreItems = [
     { path: '/shelf', label: 'Biblioteca 3D' },
     { path: '/categories', label: 'Categorías' }
   ];

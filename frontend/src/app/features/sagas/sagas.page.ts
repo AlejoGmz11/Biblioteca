@@ -51,7 +51,7 @@ import { SagaProgressComponent } from './saga-progress.component';
       } @else {
         <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="list">
           @for (saga of sagas(); track saga.id) {
-            <li>
+            <li class="min-w-0">
               <a
                 [routerLink]="['/sagas', saga.id]"
                 class="card flex h-full gap-4 p-4 transition-shadow hover:shadow-md"

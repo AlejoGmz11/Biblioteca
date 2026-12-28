@@ -1,5 +1,6 @@
 import {
   ChangeDetectionStrategy,
+  computed,
   Component,
   DestroyRef,
   ElementRef,
@@ -20,6 +21,8 @@ import { normalizeQuery } from '../../core/utils/search-text';
 import { BookSearcher, MAX_HITS, ReaderPoint, SearchHandlers, SearchHit, SearchRun } from './book-search';
 import { SearchableSection, searchSections } from './epub-search';
 import { extractWord } from './reader-words';
+import { TapZone, tapZone } from './tap-zone';
+import { ViewportService } from '../../core/services/viewport.service';
 import type { Span } from './reading-tracker';
 
 export interface EpubTocItem {
@@ -112,6 +115,13 @@ function resolveAgainst(basePath: string, href: string): string {
  * Lector EPUB sobre epub.js: paginado, con tema claro/oscuro sincronizado con
  * la app, tamaño de fuente ajustable y ubicación (CFI) para reanudar.
  */
+/** Desde cuántos caracteres una sección se considera de texto y no una portada o lámina. */
+const TEXT_PAGE_CHARS = 200;
+
+/** Por debajo de este ancho de visor la hoja es de teléfono: letra, títulos y láminas más chicos. */
+const COMPACT_WIDTH = 480;
+const COMPACT_FONT = 0.94;
+
 @Component({
   selector: 'app-epub-reader',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -123,7 +133,7 @@ function resolveAgainst(basePath: string, href: string): string {
       <p class="p-6 text-center text-sm text-slate-500" role="status">Preparando el libro…</p>
     }
     <!-- Márgenes de página: epub.js mide este contenedor para paginar el texto -->
-    <div class="h-full w-full px-5 py-4 sm:px-10 sm:py-8">
+    <div class="relative h-full w-full px-1 py-2 sm:px-10 sm:py-8" (click)="onMarginClick($event)">
       <div
         #viewer
         class="h-full w-full"
@@ -131,6 +141,20 @@ function resolveAgainst(basePath: string, href: string): string {
         (touchstart)="onTouchStart($event)"
         (touchend)="onTouchEnd($event)"
       ></div>
+      <!-- Safari no entrega los toques del marco del libro: en iPhone los bordes los recoge la app -->
+      @if (edgeZones()) {
+        @for (zone of edges; track zone) {
+          <div
+            class="absolute inset-y-0 w-[18%]"
+            [class.left-0]="zone === 'prev'"
+            [class.right-0]="zone === 'next'"
+            aria-hidden="true"
+            (click)="$event.stopPropagation(); zoneTap.emit(zone)"
+            (touchstart)="onTouchStart($event)"
+            (touchend)="onTouchEnd($event)"
+          ></div>
+        }
+      }
     </div>
   `
 })
@@ -150,6 +174,8 @@ export class EpubReaderComponent implements BookSearcher {
   readonly tocLoaded = output<EpubTocItem[]>();
   readonly progressChange = output<ReadingProgress>();
   readonly loaded = output<void>();
+  /** Toque en la página (no en un enlace ni con texto seleccionado). */
+  readonly zoneTap = output<TapZone>();
   /** Palabra suelta seleccionada en el libro (para el diccionario). */
   readonly wordSelected = output<string>();
   /** Ctrl+F dentro del libro: el navegador no puede buscar en el marco, así que lo pide el lector. */
@@ -161,6 +187,11 @@ export class EpubReaderComponent implements BookSearcher {
 
   protected readonly ready = signal(false);
   protected readonly error = signal<string | null>(null);
+
+  private readonly viewport = inject(ViewportService);
+  private readonly ios = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
+  protected readonly edgeZones = computed(() => this.viewport.phone() && this.ios);
+  protected readonly edges = ['prev', 'next'] as const;
 
   private readonly viewer = viewChild.required<ElementRef<HTMLDivElement>>('viewer');
 
@@ -251,10 +282,11 @@ export class EpubReaderComponent implements BookSearcher {
       if (sizeOf() === last) return;
       last = sizeOf();
       if (this.resizeTimer) clearTimeout(this.resizeTimer);
-      this.resizeTimer = setTimeout(
-        () => this.rendition?.resize(viewer.clientWidth, viewer.clientHeight),
-        RESIZE_DEBOUNCE_MS
-      );
+      this.resizeTimer = setTimeout(() => {
+        this.rendition?.resize(viewer.clientWidth, viewer.clientHeight);
+        // Cambiar el zoom del navegador puede cambiar la escala de la app
+        this.applyFontSize(this.fontSize());
+      }, RESIZE_DEBOUNCE_MS);
     });
     this.resizeObserver.observe(viewer);
   }
@@ -266,11 +298,15 @@ export class EpubReaderComponent implements BookSearcher {
    */
   private applyFontSize(size: number): void {
     const rendition = this.rendition;
-    if (!rendition || size === this.appliedFontSize) return;
+    // El iframe del libro no hereda la escala de la app: hay que pasársela
+    const scale = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
+    const narrow = this.viewer().nativeElement.clientWidth < COMPACT_WIDTH;
+    const percent = Math.round(size * scale * (narrow ? COMPACT_FONT : 1));
+    if (!rendition || percent === this.appliedFontSize) return;
     const firstTime = this.appliedFontSize === null;
-    this.appliedFontSize = size;
+    this.appliedFontSize = percent;
     this.userMoved = false;
-    rendition.themes.fontSize(`${size}%`);
+    rendition.themes.fontSize(`${percent}%`);
     const cfi = this.lastLocation?.start.cfi;
     if (firstTime || !cfi) return;
     rendition.clear();
@@ -365,6 +401,23 @@ export class EpubReaderComponent implements BookSearcher {
         // sobresalía de su caja y pasaba a la página siguiente. Esta regla, más específica,
         // la mantiene dentro de su contenedor.
         'body img, body svg': { 'max-width': '100% !important' },
+        // En una página con texto, una ilustración grande no puede llevarse la hoja entera.
+        // Portadas y láminas (sin texto) se ven completas
+        'body.reader-text-page img, body.reader-text-page svg': {
+          'max-height': '40vh !important',
+          'object-fit': 'contain'
+        },
+        // En el teléfono el título y la lámina de un capítulo no pueden llevarse media pantalla
+        'body.reader-compact.reader-text-page h1, body.reader-compact.reader-text-page h2, body.reader-compact.reader-text-page h3': {
+          'font-size': '1.3em !important',
+          'line-height': '1.25 !important',
+          margin: '0.6em 0 !important'
+        },
+        'body.reader-compact.reader-text-page img, body.reader-compact.reader-text-page svg': {
+          'max-height': '24vh !important'
+        },
+        // Al achicarse deja de llenar la columna: la que va sola en su párrafo se centra
+        'body .reader-illustration': { display: 'block', 'margin-left': 'auto', 'margin-right': 'auto' },
         // La palabra que se consulta en el diccionario queda marcada con el acento de la app
         '::selection': { background: 'var(--reader-selection)', color: 'var(--reader-selection-text)' }
       });
@@ -382,9 +435,38 @@ export class EpubReaderComponent implements BookSearcher {
       // Cambió el tamaño del visor o de la ventana: epub.js avisa antes de recolocar
       this.rendition.on('resized', () => (this.userMoved = false));
       // Los enlaces dentro del libro (notas, referencias) también son moverse
+      this.rendition.hooks.content.register((contents: { document: Document }) => {
+        const body = contents.document.body;
+        body.classList.toggle('reader-compact', this.viewer().nativeElement.clientWidth < COMPACT_WIDTH);
+        // Sin idioma el navegador no corta palabras, y el texto justificado queda lleno de huecos
+        const language = this.book?.packaging?.metadata?.language;
+        const root = contents.document.documentElement;
+        if (language && !root.getAttribute('lang')) root.setAttribute('lang', language);
+        if ((body.textContent?.trim().length ?? 0) <= TEXT_PAGE_CHARS) return;
+        body.classList.add('reader-text-page');
+        // Las que comparten párrafo con texto (capitulares, íconos) no se tocan
+        for (const image of body.querySelectorAll('img, svg')) {
+          const block = image.closest('p, div, figure, section, body');
+          if (!block?.textContent?.trim()) image.classList.add('reader-illustration');
+        }
+      });
       this.rendition.hooks.content.register((contents: { on(event: string, done: () => void): void }) =>
         contents.on('linkClicked', () => (this.userMoved = true))
       );
+      // Toques y deslizamientos sobre el texto: ocurren dentro del marco y no llegan al visor
+      this.rendition.on('click', (event: MouseEvent, contents: { window: Window }) => {
+        const frame = contents.window.frameElement?.getBoundingClientRect().left ?? 0;
+        this.zone.run(() => this.onPageClick(event, frame + event.clientX, contents.window));
+      });
+      this.rendition.on('touchstart', (event: TouchEvent) => {
+        this.touchStartX = event.changedTouches[0]?.screenX ?? 0;
+      });
+      this.rendition.on('touchend', (event: TouchEvent, contents: { window: Window }) => {
+        if (contents.window.getSelection()?.toString()) return;
+        const delta = (event.changedTouches[0]?.screenX ?? 0) - this.touchStartX;
+        if (Math.abs(delta) < 60) return;
+        this.zone.run(() => (delta < 0 ? this.next() : this.prev()));
+      });
       // Teclas dentro del iframe del libro
       this.rendition.on('keydown', (event: KeyboardEvent) => this.zone.run(() => this.onKey(event)));
       // Selección terminada (doble clic o pulsación larga): si es una palabra, a consultarla
@@ -703,6 +785,17 @@ export class EpubReaderComponent implements BookSearcher {
   }
 
   // --- gestos táctiles ---
+
+  /** Los márgenes de la hoja son de la app; el texto, del marco del libro. */
+  protected onMarginClick(event: MouseEvent): void {
+    this.onPageClick(event, event.clientX, window);
+  }
+
+  private onPageClick(event: MouseEvent, x: number, view: Window): void {
+    if ((event.target as Element | null)?.closest?.('a') || view.getSelection()?.toString()) return;
+    const { left, width } = this.viewer().nativeElement.getBoundingClientRect();
+    this.zoneTap.emit(tapZone(x - left, width));
+  }
 
   onTouchStart(event: TouchEvent): void {
     this.touchStartX = event.changedTouches[0]?.clientX ?? 0;

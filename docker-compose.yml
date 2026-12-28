@@ -6,9 +6,10 @@ services:
       POSTGRES_DB: mylibrary
       POSTGRES_USER: mylibrary
       POSTGRES_PASSWORD: mylibrary
-    # 5433 en el host: el 5432 lo ocupa la instalación nativa de PostgreSQL
+    # 25433 en el host: el 5432 lo ocupa la instalación nativa de PostgreSQL y el 5433
+    # lo suelen usar otros proyectos; 25433 queda fuera de los puertos habituales.
     ports:
-      - "5433:5432"
+      - "25433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

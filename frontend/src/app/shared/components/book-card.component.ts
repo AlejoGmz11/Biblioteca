@@ -78,8 +78,9 @@ const COVER_GRADIENTS: [string, string][] = [
         </div>
 
         <!-- Info -->
-        <div class="flex flex-1 flex-col gap-1 p-3">
-          <h3 class="line-clamp-2 text-sm font-semibold leading-snug">{{ book().title }}</h3>
+        <div class="flex flex-1 flex-col gap-1" [class.p-3]="!compact()" [class.p-2]="compact()">
+          <h3 class="line-clamp-2 font-semibold leading-snug" [class.text-sm]="!compact()" [class.text-xs]="compact()">{{ book().title }}</h3>
+          @if (!compact()) {
           <p class="truncate text-xs text-slate-500 dark:text-slate-400">{{ book().author }}</p>
 
           @if (book().sagaName) {
@@ -132,6 +133,7 @@ const COVER_GRADIENTS: [string, string][] = [
               }
             </div>
           }
+          }
         </div>
       </a>
     </article>
@@ -141,6 +143,8 @@ export class BookCardComponent {
   private readonly bookService = inject(BookService);
 
   readonly book = input.required<Book>();
+  /** Tres por fila en el teléfono: solo portada y título. */
+  readonly compact = input(false);
 
   protected readonly cover = computed(() => this.bookService.coverUrl(this.book()));
   protected readonly status = computed(() => this.book().session?.status ?? 'PENDING');

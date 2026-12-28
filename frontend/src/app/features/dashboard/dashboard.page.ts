@@ -29,6 +29,9 @@ import { IconComponent } from '../../shared/components/icon.component';
 import { ThemeService } from '../../core/services/theme.service';
 import { ContinueSagasComponent } from './continue-sagas.component';
 import { ReadingActivityComponent } from './reading-activity.component';
+import { PhoneActivityComponent } from './phone-activity.component';
+import { PhoneReadingComponent } from './phone-reading.component';
+import { ViewportService } from '../../core/services/viewport.service';
 
 /** Tope de libros en «Leyendo ahora»; el grid los reparte en filas de 4. */
 const READING_NOW_LIMIT = 48;
@@ -81,12 +84,15 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
     StatCardComponent,
     IconComponent,
     ReadingActivityComponent,
-    ContinueSagasComponent
+    ContinueSagasComponent,
+    PhoneActivityComponent,
+    PhoneReadingComponent
   ],
   template: `
     <section aria-labelledby="dashboard-title">
       <!-- Hero con fotografía de biblioteca -->
-      <div class="relative overflow-hidden rounded-2xl shadow-lg">
+      <h1 class="sr-only sm:hidden">Panel de {{ username() }}</h1>
+      <div class="relative overflow-hidden rounded-2xl shadow-lg max-sm:hidden">
         <img
           src="/images/hero-library.jpg"
           alt=""
@@ -127,9 +133,13 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
       @if (stats(); as s) {
         <!-- Desde 1536 px, dos columnas: contenido principal + columna lateral derecha -->
         <div [class]="s.totalBooks > 0 ? railLayout : ''">
-        <div class="min-w-0">
+        <!-- En el teléfono va en columna y lo que más se usa sube: seguir leyendo y la meta -->
+        <div class="min-w-0 max-sm:flex max-sm:flex-col">
+        @if (viewport.phone() && readingBooks().length > 0) {
+          <app-phone-reading class="-order-2" [books]="readingBooks()" [finishes]="estimatedFinish()" />
+        }
         <!-- Sección: Leyendo ahora -->
-        @if (readingBooks().length > 0) {
+        @if (!viewport.phone() && readingBooks().length > 0) {
           <div class="mt-6 flex items-center gap-3">
             <span class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
               Leyendo ahora
@@ -171,7 +181,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                       [style.width.%]="percent ?? 0"
                     ></div>
                   </div>
-                  <div class="mt-1 flex justify-between text-[10px] text-slate-400 dark:text-slate-500">
+                  <div class="mt-1 flex justify-between text-xs text-slate-400 dark:text-slate-500">
                     @if (percent !== null) {
                       @let page = currentPageOf(book);
                       <span>{{ page ? 'pág. ' + page + ' / ' + book.pages : 'En curso' }}</span>
@@ -181,7 +191,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                     }
                   </div>
                   @if (estimatedFinish().get(book.id); as finish) {
-                    <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       A este ritmo lo terminás el {{ finish }}
                     </p>
                   }
@@ -201,7 +211,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
           </span>
           <div class="flex-1 border-t border-slate-200 dark:border-slate-700"></div>
         </div>
-        <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="mt-3 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <app-stat-card label="Total de libros" [value]="s.totalBooks" icon="books" color="primary" />
           <app-stat-card label="Leyendo ahora" [value]="s.booksByStatus.READING" icon="book-open" color="muted" />
           <app-stat-card label="Terminados" [value]="s.booksByStatus.FINISHED" icon="bookmark" color="olive" />
@@ -217,7 +227,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
         @if (s.totalBooks > 0) {
           <!-- Meta anual (en pantallas anchas pasa a la columna lateral) -->
           @if (readingGoal() > 0) {
-            <div class="2xl:hidden">
+            <div class="max-sm:-order-1 2xl:hidden">
             <div class="mt-6 flex items-center gap-3">
               <span class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
                 Meta {{ currentYear() }}
@@ -264,8 +274,12 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
             <div class="flex-1 border-t border-slate-200 dark:border-slate-700"></div>
           </div>
 
+          @if (viewport.phone()) {
+            <app-phone-activity class="mt-3" [books]="s.booksPerMonth" [pages]="s.pagesPerMonth" />
+          }
+
           <!-- Fila 1: libros por mes + páginas por mes -->
-          <div class="mt-3 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div class="mt-3 grid grid-cols-1 gap-6 max-sm:hidden lg:grid-cols-2">
             <section class="card p-6" aria-label="Libros terminados por mes">
               <h2 class="mb-4 flex items-center gap-2 font-semibold">
                 <span class="text-primary-600 dark:text-primary-400" aria-hidden="true">
@@ -296,7 +310,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
 
           <!-- Fila 2: distribución de estado + valoraciones -->
           <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <section class="card p-6" aria-label="Distribución por estado">
+            <section class="card p-4 sm:p-6" aria-label="Distribución por estado">
               <h2 class="mb-4 flex items-center gap-2 font-semibold">
                 <span class="text-primary-600 dark:text-primary-400" aria-hidden="true">
                   <app-icon name="chart-pie" [size]="18" />
@@ -312,7 +326,7 @@ const CHART_THEMES: Record<'light' | 'dark', ChartTheme> = {
                 ></canvas>
               </div>
             </section>
-            <section class="card flex flex-col p-6" aria-label="Distribución de valoraciones">
+            <section class="card flex flex-col p-4 sm:p-6" aria-label="Distribución de valoraciones">
               <div class="mb-4 flex items-baseline justify-between gap-3">
                 <h2 class="flex items-center gap-2 font-semibold">
                   <span class="text-primary-600 dark:text-primary-400" aria-hidden="true">
@@ -551,6 +565,7 @@ export class DashboardPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly locale = inject(LOCALE_ID);
 
+  protected readonly viewport = inject(ViewportService);
   protected readonly stats = signal<Stats | null>(null);
   protected readonly readingBooks = signal<Book[]>([]);
   protected readonly loadError = signal(false);

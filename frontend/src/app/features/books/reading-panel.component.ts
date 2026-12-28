@@ -262,7 +262,7 @@ export class ReadingPanelComponent {
   });
 
   protected statusButtonClass(status: ReadingStatus, current: ReadingStatus): string {
-    const base = 'rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors';
+    const base = 'touch-target rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors';
     if (status !== current) {
       return `${base} text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white`;
     }

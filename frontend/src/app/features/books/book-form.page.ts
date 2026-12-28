@@ -339,7 +339,7 @@ export class BookFormPage {
   /** Chip redondeado, a juego con las etiquetas de categoría del detalle. */
   chipClasses(id: number): string {
     const base =
-      'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors duration-150 ';
+      'touch-target rounded-full border px-3 py-1.5 text-sm font-medium transition-colors duration-150 ';
     return this.isSelected(id)
       ? base +
           'border-primary-600 bg-primary-600 text-white shadow-sm ' +

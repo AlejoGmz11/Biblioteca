@@ -39,6 +39,7 @@ import { FilterPanelComponent } from '../../shared/components/filter-panel.compo
 import { PaginationComponent } from '../../shared/components/pagination.component';
 import { SearchBarComponent } from '../../shared/components/search-bar.component';
 import { IconComponent } from '../../shared/components/icon.component';
+import { ViewportService } from '../../core/services/viewport.service';
 
 type StatusFilter = ReadingStatus | '';
 
@@ -56,7 +57,7 @@ const GRID_BREAKPOINTS = [
   { minWidth: 1024, columns: 4 },
   { minWidth: 640, columns: 3 }
 ] as const;
-const GRID_MIN_COLUMNS = 2;
+const GRID_MIN_COLUMNS = 3;
 const GRID_SSR_COLUMNS = 4;
 // Libros por página = columnas × filas, así cada página llena termina en una fila completa.
 const GRID_ROWS = 3;
@@ -105,8 +106,21 @@ const SORT_STORAGE_KEY = 'mylibrary-books-sort';
           <app-search-bar [initialValue]="initialSearch" (search)="onSearch($event)" />
         </div>
 
+        @if (viewport.phone()) {
+          <!-- En el teléfono todo lo demás va en una hoja que sube desde abajo -->
+          <button type="button" class="filter-btn touch-target flex items-center gap-1.5" (click)="showFilters.set(true)"
+                  [attr.aria-expanded]="showFilters()" aria-haspopup="dialog">
+            <app-icon name="bars-arrow-down" [size]="16" />
+            Filtros
+            @if (phoneFilterCount()) {
+              <span class="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-xs font-bold text-white">
+                {{ phoneFilterCount() }}
+              </span>
+            }
+          </button>
+        } @else {
         <!-- Status chips -->
-        <div class="flex gap-1" role="group" aria-label="Filtrar por estado">
+        <div class="flex flex-wrap gap-1" role="group" aria-label="Filtrar por estado">
           @for (chip of STATUS_CHIPS; track chip.value) {
             <button
               type="button"
@@ -172,7 +186,7 @@ const SORT_STORAGE_KEY = 'mylibrary-books-sort';
           >
             <button
               type="button"
-              class="px-3 py-1.5 text-sm transition-colors"
+              class="touch-target px-3 py-1.5 text-sm transition-colors"
               [class.bg-primary-600]="view() === 'cards'"
               [class.text-white]="view() === 'cards'"
               [class.text-slate-500]="view() !== 'cards'"
@@ -182,7 +196,7 @@ const SORT_STORAGE_KEY = 'mylibrary-books-sort';
             ><app-icon name="view-columns" [size]="16" /></button>
             <button
               type="button"
-              class="px-3 py-1.5 text-sm transition-colors"
+              class="touch-target px-3 py-1.5 text-sm transition-colors"
               [class.bg-primary-600]="view() === 'table'"
               [class.text-white]="view() === 'table'"
               [class.text-slate-500]="view() !== 'table'"
@@ -192,10 +206,68 @@ const SORT_STORAGE_KEY = 'mylibrary-books-sort';
             ><app-icon name="list" [size]="16" /></button>
           </div>
         </div>
+        }
       </div>
 
+      @if (viewport.phone()) {
+        <div class="fixed inset-0 z-40 flex flex-col justify-end bg-black/50" [class.hidden]="!showFilters()"
+             (click)="showFilters.set(false)" (keydown.escape)="showFilters.set(false)">
+          <div role="dialog" aria-modal="true" aria-label="Filtros y orden" (click)="$event.stopPropagation()"
+               class="max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-white p-4 pb-6 dark:bg-slate-900">
+            <div class="flex items-center justify-between">
+              <h2 class="font-semibold">Filtros y orden</h2>
+              <button type="button" class="icon-btn touch-target !w-11" (click)="showFilters.set(false)" aria-label="Cerrar filtros">
+                <app-icon name="x-mark" [size]="20" />
+              </button>
+            </div>
+
+            <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por estado">
+              @for (chip of STATUS_CHIPS; track chip.value) {
+                <button type="button" class="status-chip" [class.active]="activeStatus() === chip.value"
+                        (click)="setStatus(chip.value)" [attr.aria-pressed]="activeStatus() === chip.value">
+                  <span class="h-1.5 w-1.5 rounded-full" [class]="chip.dot"></span>
+                  {{ chip.label }}
+                </button>
+              }
+            </div>
+
+            <div class="mt-4 flex items-center gap-2">
+              <label for="book-sort-phone" class="text-sm">Ordenar por</label>
+              <select id="book-sort-phone" class="filter-btn touch-target min-w-0 flex-1" (change)="onSortField($event)">
+                @for (option of SORT_OPTIONS; track option.field) {
+                  <option [value]="option.field" [selected]="sort().field === option.field">{{ option.label }}</option>
+                }
+              </select>
+              <button type="button" class="filter-btn touch-target" (click)="toggleDirection()" [attr.aria-label]="directionLabel()">
+                <app-icon [name]="sort().direction === 'asc' ? 'arrow-up' : 'arrow-down'" [size]="16" />
+              </button>
+            </div>
+
+            <div class="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Modo de vista">
+              <button type="button" class="filter-btn touch-target justify-center" [class.active]="view() === 'cards'"
+                      [attr.aria-pressed]="view() === 'cards'" (click)="view.set('cards')">Portadas</button>
+              <button type="button" class="filter-btn touch-target justify-center" [class.active]="view() === 'table'"
+                      [attr.aria-pressed]="view() === 'table'" (click)="view.set('table')">Lista</button>
+            </div>
+
+            <div class="mt-4">
+              <app-filter-panel
+                [categories]="categories()"
+                [sagas]="sagas()"
+                [rating]="advancedFilters().rating ?? ''"
+                (filtersChange)="onAdvancedFilters($event)"
+              />
+            </div>
+
+            <button type="button" class="btn-primary touch-target mt-4 w-full justify-center" (click)="showFilters.set(false)">
+              Ver {{ page()?.totalElements ?? 0 }} libros
+            </button>
+          </div>
+        </div>
+      }
+
       <!-- ── Advanced filters (collapsible) ── -->
-      @if (showFilters()) {
+      @if (showFilters() && !viewport.phone()) {
         <div
           id="advanced-filters"
           class="mb-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4
@@ -229,7 +301,7 @@ const SORT_STORAGE_KEY = 'mylibrary-books-sort';
               role="list"
             >
               @for (book of result.content; track book.id) {
-                <li><app-book-card [book]="book" /></li>
+                <li><app-book-card [book]="book" [compact]="viewport.phone()" /></li>
               }
             </ul>
           } @else {
@@ -316,7 +388,9 @@ export class BooksListPage {
   private request: Subscription | null = null;
 
   private readonly gridColumns = signal(GRID_SSR_COLUMNS);
+  protected readonly viewport = inject(ViewportService);
   private readonly pageSize = computed(() => this.gridColumns() * GRID_ROWS);
+  protected readonly phoneFilterCount = computed(() => this.advancedFilterCount() + (this.activeStatus() ? 1 : 0));
   protected readonly gridTemplate = computed(
     () => `repeat(${this.gridColumns()}, minmax(0, 1fr))`
   );

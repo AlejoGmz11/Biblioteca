@@ -117,12 +117,12 @@ type Filter = 'all' | 'custom' | 'predefined';
                 {{ editing() ? 'Editar categoría' : 'Nueva categoría' }}
               </h2>
               @if (editing()) {
-                <span class="ml-auto rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide
+                <span class="ml-auto rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide
                              bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">
                   Editando
                 </span>
               } @else {
-                <span class="ml-auto rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide
+                <span class="ml-auto rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide
                              bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
                   Nueva
                 </span>
@@ -155,7 +155,7 @@ type Filter = 'all' | 'custom' | 'predefined';
                   @for (color of PALETTE; track color) {
                     <button
                       type="button"
-                      class="h-6 w-6 rounded-full ring-offset-2 transition-transform hover:scale-110"
+                      class="h-6 w-6 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9 rounded-full ring-offset-2 transition-transform hover:scale-110"
                       [style.background]="color"
                       [class.ring-2]="selectedColor() === color"
                       [class.ring-slate-700]="selectedColor() === color"
@@ -282,7 +282,7 @@ type Filter = 'all' | 'custom' | 'predefined';
                     >{{ category.name.charAt(0).toUpperCase() }}</span>
                     <span
                       class="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50
-                             px-2 py-0.5 text-[0.6875rem] font-medium text-slate-400
+                             px-2 py-0.5 text-xs font-medium text-slate-400
                              dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500"
                       title="Categoría predefinida"
                     >

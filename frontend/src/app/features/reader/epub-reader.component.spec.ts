@@ -326,3 +326,47 @@ describe('EpubReaderComponent — buscar dentro del libro', () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
   });
 });
+
+/** Una ilustración grande se achica solo cuando comparte la página con texto. */
+describe('EpubReaderComponent — imágenes', () => {
+  async function bodyClassOf(body: string): Promise<boolean> {
+    const fixture = TestBed.createComponent(EpubReaderComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.width = '600px';
+    host.style.height = '600px';
+    const loaded = new Promise<void>((resolve) => fixture.componentInstance.loaded.subscribe(() => resolve()));
+    fixture.componentRef.setInput('data', await buildEpub([{ title: 'Uno', body }]));
+    fixture.autoDetectChanges();
+    await loaded;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return host.querySelector('iframe')!.contentDocument!.body.classList.contains('reader-text-page');
+  }
+
+  it('marks a chapter with text', async () => {
+    expect(await bodyClassOf(`<p>${'La biblioteca guardaba silencio. '.repeat(20)}</p>`)).toBeTrue();
+  });
+
+  it('leaves a cover or plate page alone', async () => {
+    expect(await bodyClassOf('<h1>Portada</h1>')).toBeFalse();
+  });
+});
+
+/** El iframe del libro no hereda la escala de la app: el lector se la pasa. */
+describe('EpubReaderComponent — escala de la app', () => {
+  afterEach(() => document.documentElement.style.removeProperty('--ui-scale'));
+
+  it('shrinks the book font by the same scale as the app', async () => {
+    document.documentElement.style.setProperty('--ui-scale', '0.75');
+    const fixture = TestBed.createComponent(EpubReaderComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.width = '600px';
+    host.style.height = '600px';
+    const loaded = new Promise<void>((resolve) => fixture.componentInstance.loaded.subscribe(() => resolve()));
+    fixture.componentRef.setInput('data', await buildEpub([{ title: 'Uno', body: '<p>Hola.</p>' }]));
+    fixture.autoDetectChanges();
+    await loaded;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const frame = host.querySelector('iframe')!;
+    expect(frame.contentWindow!.getComputedStyle(frame.contentDocument!.body).fontSize).toBe('12px');
+  });
+});

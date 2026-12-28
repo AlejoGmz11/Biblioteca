@@ -77,7 +77,7 @@ spring:
     activate:
       on-profile: dev
   datasource:
-    url: jdbc:postgresql://localhost:5433/mylibrary
+    url: jdbc:postgresql://localhost:25433/mylibrary
     username: mylibrary
     password: mylibrary
   mail:
