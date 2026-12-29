@@ -21,6 +21,7 @@ import { normalizeQuery } from '../../core/utils/search-text';
 import { BookSearcher, MAX_HITS, ReaderPoint, SearchHandlers, SearchHit, SearchRun } from './book-search';
 import { SearchableSection, searchSections } from './epub-search';
 import { extractWord } from './reader-words';
+import { fixPageTurns, PagedManager } from './page-turns';
 import { TapZone, tapZone } from './tap-zone';
 import { ViewportService } from '../../core/services/viewport.service';
 import type { Span } from './reading-tracker';
@@ -33,7 +34,7 @@ export interface EpubTocItem {
 
 /** Progreso de lectura al estilo Apple Books. Los nulos significan "aún no se sabe". */
 export interface ReadingProgress {
-  /** Página actual y total del libro con el tamaño de letra y de ventana actuales (total estimado). */
+  /** Página actual y total del libro. El total es fijo: no cambia con la letra, la ventana ni lo leído. */
   page: number | null;
   totalPages: number | null;
   /** 0–100. */
@@ -87,6 +88,8 @@ const RESIZE_DEBOUNCE_MS = 150;
 
 /** Margen para que el libro termine de maquetarse antes de recolocar un ancla o un CFI. */
 const LAYOUT_SETTLE_MS = 150;
+/** Cuántas veces se recoloca, como mucho, mientras el capítulo siga cambiando de ancho. */
+const LAYOUT_SETTLE_ATTEMPTS = 8;
 
 /** Cuánto queda marcado un resultado de la búsqueda al llegar a él. */
 const HIT_MARK_MS = 3500;
@@ -167,6 +170,8 @@ export class EpubReaderComponent implements BookSearcher {
   readonly dark = input(false);
   /** Tamaño de fuente en porcentaje (100 = el del libro). */
   readonly fontSize = input(100);
+  /** Páginas según la ficha del libro; si no las tiene, se cuentan por la cantidad de texto. */
+  readonly bookPages = input<number | null>(null);
 
   /** CFI al que se llegó leyendo. No se emite al abrir ni al volver a maquetar (otra letra u otro tamaño). */
   readonly locationChange = output<string>();
@@ -216,13 +221,6 @@ export class EpubReaderComponent implements BookSearcher {
   private resizeObserver: ResizeObserver | null = null;
   private resizeTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Páginas reales: dependen del tamaño de letra y del tamaño de la ventana.
-  /** Caracteres aproximados de cada sección del libro (por posición en el spine). */
-  private sectionChars: number[] = [];
-  /** Pantallas que ocupa cada sección ya abierta con la maquetación actual. */
-  private readonly measuredScreens = new Map<number, number>();
-  /** Letra + tamaño del visor con los que se midió `measuredScreens`. */
-  private layoutKey = '';
   /** Tamaño de letra ya aplicado al libro, para no recolocar sin motivo. */
   private appliedFontSize: number | null = null;
 
@@ -343,10 +341,15 @@ export class EpubReaderComponent implements BookSearcher {
   private async displaySettled(target: string): Promise<void> {
     const rendition = this.rendition;
     if (!rendition) return;
+    const width = () => (rendition as unknown as { manager: PagedManager }).manager.container.scrollWidth;
     await rendition.display(target);
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_SETTLE_MS));
-    if (this.rendition === rendition) {
+    for (let attempt = 0; attempt < LAYOUT_SETTLE_ATTEMPTS; attempt++) {
+      const before = width();
+      await new Promise((resolve) => setTimeout(resolve, LAYOUT_SETTLE_MS));
+      if (this.rendition !== rendition) return;
       await rendition.display(target);
+      // Si el capítulo cambió de ancho entretanto, el destino pudo haber quedado en otra página
+      if (width() === before) return;
     }
   }
 
@@ -383,6 +386,10 @@ export class EpubReaderComponent implements BookSearcher {
         spread: 'none',
         allowScriptedContent: false
       });
+      const rendition = this.rendition;
+      rendition.on('started', () =>
+        fixPageTurns((rendition as unknown as { manager: PagedManager }).manager, () => void rendition.reportLocation())
+      );
 
       // Paleta tierra de la app dentro del iframe del libro
       // Tipografía de libro (serif, interlineado amplio, texto justificado) y fondo papel
@@ -529,7 +536,6 @@ export class EpubReaderComponent implements BookSearcher {
           }
         }
       }
-      this.sectionChars = this.countSectionChars();
       this.locationsReady = true;
       if (this.lastLocation) {
         this.emitProgress(this.lastLocation);
@@ -539,76 +545,20 @@ export class EpubReaderComponent implements BookSearcher {
     }
   }
 
-  /** Texto de cada sección: nº de localizaciones que caen en ella × caracteres por localización. */
-  private countSectionChars(): number[] {
-    if (!this.book) return [];
-    const counts: number[] = [];
-    this.book.spine.each(() => counts.push(0));
-    const cfis: string[] = JSON.parse(this.book.locations.save());
-    for (const cfi of cfis) {
-      // epubcfi(/6/N!…): N/2 − 1 es la posición de la sección en el spine
-      const step = /^epubcfi\(\/6\/(\d+)/.exec(cfi);
-      const index = step ? Number(step[1]) / 2 - 1 : -1;
-      if (index >= 0 && index < counts.length) counts[index] += CHARS_PER_LOCATION;
-    }
-    return counts;
-  }
-
-  /**
-   * Página actual y total con la maquetación actual. Las secciones ya abiertas
-   * cuentan sus pantallas reales; el resto se estima por su cantidad de texto,
-   * así que el total se afina a medida que se lee.
-   */
-  private realPages(location: EpubLocation): { page: number; totalPages: number } | null {
-    const displayed = location.start.displayed;
-    const viewer = this.viewer().nativeElement;
-    const key = `${this.appliedFontSize}|${viewer.clientWidth}x${viewer.clientHeight}`;
-    if (key !== this.layoutKey) {
-      this.layoutKey = key;
-      this.measuredScreens.clear();
-    }
-    if (displayed?.total) {
-      this.measuredScreens.set(location.start.index, displayed.total);
-    }
-    if (!this.locationsReady || this.sectionChars.length === 0) return null;
-
-    const perScreen = this.charsPerScreen(viewer);
-    let before = 0;
-    let total = 0;
-    this.sectionChars.forEach((chars, index) => {
-      const screens = this.measuredScreens.get(index) ?? Math.max(1, Math.round(chars / perScreen));
-      if (index < location.start.index) before += screens;
-      total += screens;
-    });
-    return { page: Math.min(total, before + (displayed?.page ?? 1)), totalPages: total };
-  }
-
-  /** Caracteres que entran en una pantalla: medido en lo ya leído o, si aún no hay datos, estimado. */
-  private charsPerScreen(viewer: HTMLElement): number {
-    let chars = 0;
-    let screens = 0;
-    for (const [index, count] of this.measuredScreens) {
-      // Las secciones muy cortas (portada, dedicatoria) no son representativas
-      if (this.sectionChars[index] >= 3 * CHARS_PER_LOCATION) {
-        chars += this.sectionChars[index];
-        screens += count;
-      }
-    }
-    if (screens > 0) return chars / screens;
-    // ~0,5 em de ancho por carácter y 1,7 em de alto por línea, más los espacios entre párrafos
-    const fontPx = 16 * ((this.appliedFontSize ?? 100) / 100);
-    return Math.max(200, (viewer.clientWidth * viewer.clientHeight) / (1.1 * fontPx * fontPx));
-  }
-
   private emitProgress(location: EpubLocation): void {
     const displayed = location.start.displayed;
-    const pages = this.realPages(location);
-    const page = pages?.page ?? null;
-    const totalPages = pages?.totalPages ?? null;
     const locations = this.locationsReady && this.book ? this.book.locations.length() : 0;
     let percentage: number | null = null;
+    let estimatedPages: number | null = null;
+    let page: number | null = null;
+    let totalPages: number | null = null;
     if (locations > 0) {
-      percentage = Math.round(this.book!.locations.percentageFromCfi(location.start.cfi) * 100);
+      const fraction = this.book!.locations.percentageFromCfi(location.start.cfi);
+      percentage = Math.round(fraction * 100);
+      estimatedPages = Math.max(1, Math.round((locations * CHARS_PER_LOCATION) / CHARS_PER_PAGE));
+      // Fijas por libro: sumar las pantallas de lo ya abierto cambiaba el total en cada lectura
+      totalPages = this.bookPages() || estimatedPages;
+      page = location.atEnd ? totalPages : Math.min(totalPages, Math.floor(fraction * totalPages) + 1);
     }
     this.progressChange.emit({
       page,
@@ -618,8 +568,7 @@ export class EpubReaderComponent implements BookSearcher {
       chapterTotal: displayed?.total ?? null,
       span: locations > 0 ? this.visibleSpan(location, locations) : null,
       atEnd: !!location.atEnd,
-      estimatedPages:
-        locations > 0 ? Math.max(1, Math.round((locations * CHARS_PER_LOCATION) / CHARS_PER_PAGE)) : null
+      estimatedPages
     });
   }
 

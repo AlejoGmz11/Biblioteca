@@ -121,6 +121,31 @@ describe('EpubReaderComponent — posiciones que informa', () => {
     expect(last!.estimatedPages).toBeGreaterThan(0);
   });
 
+  it('keeps the same number of pages whatever the font or window size', async () => {
+    const totals: number[] = [];
+    fixture.componentInstance.progressChange.subscribe((progress) => totals.push(progress.totalPages!));
+
+    await turnPage();
+    await resizeViewer(420);
+    await changeFontSize(140);
+    await turnPage();
+
+    expect(totals.length).toBeGreaterThan(1);
+    expect(new Set(totals).size).toBe(1);
+  });
+
+  it('counts with the pages of the book record when it has them', async () => {
+    let last: ReadingProgress | undefined;
+    fixture.componentInstance.progressChange.subscribe((progress) => (last = progress));
+    fixture.componentRef.setInput('bookPages', 480);
+
+    await turnPage();
+
+    expect(last!.totalPages).toBe(480);
+    expect(last!.page).toBeGreaterThan(1);
+    expect(last!.page).toBeLessThanOrEqual(480);
+  });
+
   it('reports again when the reader moves after a new layout', async () => {
     await turnPage();
     await resizeViewer(420);
