@@ -329,6 +329,7 @@ const FLUSH_WAIT_MS = 3000;
                     (tocLoaded)="toc.set($event)"
                     (progressChange)="onEpubProgress($event)"
                     [cacheKey]="id()"
+                    [bookPages]="book()?.pages ?? null"
                   />
                 }
               </div>
